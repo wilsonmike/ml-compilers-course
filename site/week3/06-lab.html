@@ -20,8 +20,8 @@
 <link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <!-- /seo -->
-<link rel="stylesheet" href="../assets/course.css?v=2d7acf080e">
-<script src="../assets/course.js?v=3ff7505e97"></script>
+<link rel="stylesheet" href="../assets/course.css?v=ad3de61c47">
+<script src="../assets/course.js?v=ceff957410"></script>
 <style>
   .checklist { list-style: none; padding: 0; margin: var(--s4) 0; max-width: var(--col); }
   .checklist li { border-bottom: 1px solid var(--line); }
@@ -149,7 +149,7 @@
 
 <div class="note">
 <span class="label">Checkpoint</span>
-<p>From here on, a checkpoint lists what to add to that command, and the last line you should see.</p>
+<p>From here on, a checkpoint lists what to add to that command, and the last line you should see. If a test you expect to pass fails, add <code>-v</code>, then look its name up in the <a href="../resources/tests-week3.html">week 3 test guide</a>. If the guide lists no bug, run the oracle on that file.</p>
 <pre><code>-k rejected_range_f32      1 / 1 passed
 -k rejected_end_value      1 / 1 passed
 -k rejected_wrong_stride   1 / 1 passed</code></pre>
@@ -215,7 +215,7 @@
 
 <div class="prose">
 <ol>
-<li><strong>Order the loops.</strong> Look at each <code>end</code>. The ranges still open after it closes its own are the loops around it.</li>
+<li><strong>Order the loops.</strong> Look at each <code>end</code>. If another <code>end</code> takes it as an effect, that other end's loop is the loop around it. If none does, the loop around it is the deepest range it still has open. If nothing is open, it is an outermost loop. The full path is the outer loop's own path, then this loop. An inner loop can ignore a range and still sit inside it, as in <code>skip_middle_range_t0</code>.</li>
 <li><strong>Set each path.</strong> Take the node's deepest open range. The path is the loops around that range, then the range. A node with nothing open has an empty path.</li>
 </ol>
 <p>To check it, print every node with its path for <code>tests/week3/render/r_loop_invariant_value.uir</code>. Then ask the oracle where it puts each line:</p>
@@ -242,7 +242,7 @@
 <p>An accumulator's load depends on no range, so its path is empty, and there it would read the starting value once. That is the bug from the warm up.</p>
 <ol>
 <li><strong>Find every use of the load.</strong> Count every use in the program, asserts too.</li>
-<li><strong>Find the innermost loop that holds them all.</strong> A use is inside a loop only if its own path puts it there, or it is a load this rule moved there.</li>
+<li><strong>Find the innermost loop that holds them all.</strong> Write the path of each use. Walk the paths from the left and keep the loops they all share. The last shared loop is the answer. For paths <code>i k</code> and <code>i</code> it is <code>i</code>. A use is inside a loop only if its own path puts it there, or it is a load this rule moved there.</li>
 <li><strong>Move the load</strong> into that loop if it is deeper than the load's path and it stores into the version the load reads. Otherwise leave the load where it is.</li>
 <li><strong>Work on the graph as written.</strong> If your builder folds <code>mul %i 0</code> to <code>0</code> first, two different views become one and loads change places.</li>
 </ol>
@@ -278,7 +278,7 @@
 <div class="prose">
 <ol>
 <li><strong>Build blocks.</strong> A block holds the nodes that share one path, and the loops directly inside it. Order each block as in week 2: sources first, and loads of a version before the store or loop that overwrites it.</li>
-<li><strong>Use one array per buffer and alloc.</strong> A store changes it in place. Week 2's copy per version can't carry a total from one pass to the next.</li>
+<li><strong>Use one array per buffer and alloc.</strong> A store changes it in place. Week 2's copy per version can't carry a total from one pass to the next. A load of more than one element must copy them. Otherwise a later store changes a value you already loaded.</li>
 <li><strong>Walk the blocks.</strong> For a loop, set its counter to 0, then 1, up to <code>n - 1</code>, and run its block each time. A bound of 0 or less runs it zero times.</li>
 </ol>
 </div>

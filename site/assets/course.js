@@ -281,7 +281,7 @@ const CC = (() => {
     b.prepend(app);
     if (main) { if (!main.id) main.id = 'main'; main.tabIndex = -1; b.prepend(h('a', { class: 'skip', href: '#' + main.id, text: 'Skip to content' })); }
     const onLink = side.querySelector('nav a.on');
-    if (onLink && side.scrollHeight > side.clientHeight) side.scrollTop = onLink.getBoundingClientRect().top - side.getBoundingClientRect().top - side.clientHeight / 3;
+    if (onLink && onLink.getBoundingClientRect().bottom > side.getBoundingClientRect().bottom) side.scrollTop = onLink.getBoundingClientRect().top - side.getBoundingClientRect().top - side.clientHeight / 3;
     const you = document.getElementById('you'); if (you) { homePanel(you); document.addEventListener('cc-progress', () => homePanel(you)); document.addEventListener('cc-badges', () => homePanel(you)); }
     if (main && !isHome) toc(main, page);
     document.querySelectorAll('[data-prog]').forEach(a => { const p = prog(a.dataset.prog), d = isDone(a.dataset.prog) || (p && p.t && p.s >= p.t);
@@ -1098,6 +1098,8 @@ const CC = (() => {
         }
         runB.disabled = subB.disabled = false;
         out.replaceChildren(...render(res, submit));
+        const top = out.getBoundingClientRect().top;
+        if (top > innerHeight - 120 || top < 0) out.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         if (submit && res.ok && res.passed === res.total) { if (!store.get('cc-solved:' + id)) report('exercise_solved', { exercise: id, language: track() }); store.set('cc-solved:' + id, '1'); solved.hidden = false; studied(); record();
           if (page && ids.every(i => store.get('cc-solved:' + i))) setDone(page[1][0], true); }
       }
