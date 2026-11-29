@@ -118,6 +118,8 @@ def with_data(code, data):
     out.append(line)
   return '\n'.join(out)
 
+class Rule(str): pass
+
 def run_uir_buffers(ex, code, tests):
   # week 2 programs: each test sets buffer contents and checks one buffer's final contents
   try: O.parse(code)
@@ -125,7 +127,7 @@ def run_uir_buffers(ex, code, tests):
   # week 7: axes never change results, so an exercise about them also names what the program must contain
   stripped = '\n'.join(l.split('#', 1)[0] for l in code.split('\n'))           # comments don't count
   for pat, why in ex.get('require', []):
-    if not re.search(pat, stripped): return why, [], ''
+    if not re.search(pat, stripped): return Rule(why), [], ''
   res = []
   for t in tests:
     try:
@@ -149,10 +151,10 @@ def run_uir_week(ex, code, tests, cfg):
   # the program must define %out over params; each test calls it with args
   try:
     names = O.parse(code)[0]
-    if 'out' not in names: return "your program must define %out", [], ''
+    if 'out' not in names: return Rule("your program must define %out"), [], ''
     out = names['out']
     if ex.get('max_ops') is not None and (n := O.count_ops(out)) > ex['max_ops']:
-      return f"%out uses {n} ops; this exercise allows at most {ex['max_ops']}", [], ''
+      return Rule(f"%out uses {n} ops; this exercise allows at most {ex['max_ops']}"), [], ''
   except O.UIRError as e: return f"invalid .uir: {e}", [], ''
   res = []
   for t in tests:
@@ -190,7 +192,7 @@ RUNNERS = {'ocaml': run_ocaml, 'c': run_c, 'uir': run_uir, 'python': run_python}
 def grade(ex, code, everything, cfg):
   tests = ex['tests'] if everything else [t for t in ex['tests'] if t.get('sample')]
   err, got, user = RUNNERS[ex['lang']](ex, code, tests, cfg)
-  if err: return {'ok': False, 'error': err, 'stdout': user}
+  if err: return {'ok': False, 'rule': isinstance(err, Rule), 'error': err, 'stdout': user}
   results = []
   for t, g in zip(tests, got):
     shown = t.get('sample') or not everything

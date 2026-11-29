@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Memory and Caches</title>
 <!-- seo: written by tools/build_seo.py -->
-<meta name="description" content="For six weeks your compiler has turned programs into correct C loops. Week 7 is about making those loops fast, and its first lessons lean on one idea from this...">
+<meta name="description" content="Since week 3 your compiler has turned programs into correct C loops. Week 7 is about making those loops fast, and its first lessons lean on one idea from this...">
 <link rel="canonical" href="https://sharpterminal.com/site/week0/02-memory-and-caches">
 <meta property="og:site_name" content="Sharp Terminal">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Memory and Caches">
-<meta property="og:description" content="For six weeks your compiler has turned programs into correct C loops. Week 7 is about making those loops fast, and its first lessons lean on one idea from this page: memory is not equally fast...">
+<meta property="og:description" content="Since week 3 your compiler has turned programs into correct C loops. Week 7 is about making those loops fast, and its first lessons lean on one idea from this page: memory is not equally fast...">
 <meta property="og:url" content="https://sharpterminal.com/site/week0/02-memory-and-caches">
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
@@ -20,8 +20,8 @@
 <link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <!-- /seo -->
-<link rel="stylesheet" href="../assets/course.css?v=b993eb4820">
-<script src="../assets/course.js?v=ef0074ed99"></script>
+<link rel="stylesheet" href="../assets/course.css?v=6680626b9a">
+<script src="../assets/course.js?v=344bef0aa1"></script>
 <style>
   .grid2d { display: grid; grid-template-columns: repeat(4, 3.25rem); gap: 2px; font: 0.875rem var(--mono); }
   .grid2d div { height: 2.75rem; display: flex; align-items: center; justify-content: center; background: var(--code-bg); border: 1px solid var(--line); border-radius: 4px; }
@@ -51,7 +51,7 @@
 <main>
   <p class="eyebrow">Week 0 · Lesson 2</p>
   <h1>Memory and caches</h1>
-  <p class="lede">For six weeks your compiler has turned programs into correct C loops. Week 7 is about making those loops fast, and its first lessons lean on one idea from this page: memory is not equally fast everywhere, so the order a loop touches memory in can change its speed several times over. By the end you can look at a loop and say whether it treats memory well.</p>
+  <p class="lede">Since week 3 your compiler has turned programs into correct C loops. Week 7 is about making those loops fast, and its first lessons lean on one idea from this page: memory is not equally fast everywhere, so the order a loop touches memory in can change its speed several times over. By the end you can look at a loop and say whether it treats memory well.</p>
 
   <div class="note">
     <span class="label">Goal</span>
@@ -207,7 +207,7 @@
     <p>The real machine works the same way, with bigger numbers. A real line holds 16 ints.</p>
     <ul>
       <li><b>Row order</b> has a stride of 1 box. It misses once, then gets 15 hits from the same line. Every byte it paid for gets used.</li>
-      <li><b>Column order</b> has a stride of 8,000 boxes. Every read lands on a different line and uses 1 of its 16 ints. When the loop returns for the next column, 8,000 other lines have gone by, and the array is far bigger than the cache. Most of those lines are gone again.</li>
+      <li><b>Column order</b> has a stride of 8,000 boxes. Every read lands on a different line and uses 1 of its 16 ints. When the loop returns for the next column, 8,000 other lines (512 KB) have gone by, far more than the 32 to 48 KB L1 cache holds, and each step lands on a new memory page. Most of those lines are gone from L1 again.</li>
     </ul>
     <p>That is the 20 ms against 430 ms from the start of the page.</p>
   </div>
@@ -495,12 +495,12 @@
       cache.push(line);
       seen.push({ i, j, hit });
       steps.push({ i, j, hit, cache: [...cache], seen: [...seen], misses, hits,
-        msg: `Read m[${i}][${j}] (line ${line}): ${hit ? 'HIT (4 cycles)' : 'MISS (100 cycles, fetch line ' + line + ')'}.` });
+        msg: `Read m[${i}][${j}] (line ${line}): ${hit ? 'HIT (4 cycles)' : 'MISS (400 cycles, fetch line ' + line + ')'}.` });
     }
     clSteps = steps; clIdx = 0; paintLab();
   }
   function paintLab() {
-    const s = clSteps[clIdx], total = s.hits + s.misses, cyc = s.hits * 4 + s.misses * 100;
+    const s = clSteps[clIdx], total = s.hits + s.misses, cyc = s.hits * 4 + s.misses * 400;
     const rate = total ? Math.round(100 * s.hits / total) + '%' : '0%';
     const last = new Map(s.seen.map(e => [e.i * N + e.j, e.hit ? 'hit' : 'miss']));
     const grid = h('div', { class: 'grid2d' }, Array.from({ length: N * N }, (_, k) => {

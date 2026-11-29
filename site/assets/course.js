@@ -237,6 +237,8 @@ const CC = (() => {
         if (q) { const any = [...g.querySelectorAll('li')].some(li => !li.hidden); g.hidden = !any; g.classList.remove('closed'); }
         else { g.hidden = false; g.classList.toggle('closed', store.get(g.dataset.gk) === '0'); }
       }); } });
+    const none = h('p', { class: 'muted', role: 'status', hidden: true, text: 'No lessons found' });
+    search.addEventListener('input', () => { none.hidden = [...nav.querySelectorAll('li')].some(li => !li.hidden); });
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' });
     const paintSeg = () => seg.querySelectorAll('button').forEach(x => { const on = x.dataset.t === theme(); x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
     ['light', 'dark'].forEach(t => seg.append(h('button', { type: 'button', 'data-t': t, text: t[0].toUpperCase() + t.slice(1), onclick: () => {
@@ -245,7 +247,7 @@ const CC = (() => {
     const km = keymapSelect();
     const side = h('aside', { class: 'side' },
       h('a', { class: 'brand', href: root + 'index.html' }, h('span', { class: 'mark', 'aria-hidden': 'true' }), 'Sharp Terminal'),
-      h('div', { class: 'search' }, search),
+      h('div', { class: 'search' }, search, none),
       h('div', { class: 'foot' }, h('div', { class: 'row' }, 'Language', trackSelect()), h('div', { class: 'row' }, 'Theme', seg), h('div', { class: 'row' }, 'Keys', km)), nav);
     const pill = h('span', { class: 'runner', title: 'Start it with: python tools/serve.py' }, h('span', { class: 'dot' }), 'Runner off');
     runner().then(r => {
@@ -568,7 +570,7 @@ const CC = (() => {
   function trace(fig, text, { title = 'Step through the program', args = {}, edit = false } = {}) {
     const I = x => x | 0;
     const OPS = { add: (a, b) => I(a + b), mul: (a, b) => Math.imul(a, b), max: (a, b) => Math.max(a, b), xor: (a, b) => a ^ b,
-      div: (a, b) => (b === 0 ? -1 : I(Math.floor(a / b))), mod: (a, b) => (b === 0 ? a : I(a - Math.floor(a / b) * b)), cmplt: (a, b) => a < b };
+      div: (a, b) => (b === 0 ? -1 : I(Math.floor(a / b))), mod: (a, b) => (b === 0 ? a : I(a - Math.floor(a / b) * b)), cmplt: (a, b) => a < b, shl: (a, b) => I(a << (b & 31)), where: (c, a, b) => (c ? a : b) };
     const nameOf = l => (l.match(/^\s*%(\w+)\s*=/) || [])[1];
     let src = text.replace(/\s+$/, ''), lines, full, counts, vals, k = 0, pending = false, editing = false, guess = true;
     const parse = () => {
@@ -579,7 +581,7 @@ const CC = (() => {
       for (const n of full.nodes) {
         const a = n.src.map(x => vals.get(x)), slot = (/slot=(\d+)/.exec(n.sub || '') || [])[1];
         vals.set(n.id, n.op === 'param' ? args[slot] : !n.src.length ? (/^-?\d+$/.test(n.op) ? I(+n.op) : n.op === 'true' ? true : n.op === 'false' ? false : undefined)
-          : a.some(v => v === undefined) || !OPS[n.op] || a.length !== 2 ? undefined : OPS[n.op](...a));
+          : a.some(v => v === undefined) || !OPS[n.op] || a.length !== OPS[n.op].length ? undefined : OPS[n.op](...a));
       }
     };
     const shown = i => (i < 0 ? 0 : counts[i]);
@@ -782,7 +784,11 @@ const CC = (() => {
       const all = [...document.querySelectorAll('.CodeMirror')].filter(shown);
       const inView = all.filter(w => { const r = w.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
       const w = (lastCM && all.includes(lastCM.getWrapperElement()) && lastCM.getWrapperElement()) || inView[0] || all[0];
-      if (!w) return;
+      if (!w) {
+        const hd = document.querySelector('section.step [data-ex], section.step [data-ex-py]')?.closest('section.step')?.querySelector('h2[id]');
+        if (hd) location.hash = hd.id;
+        return;
+      }
       w.scrollIntoView({ block: 'center', behavior: 'smooth' }); w.CodeMirror.focus();
     };
     const search = () => {
@@ -891,7 +897,8 @@ const CC = (() => {
       [']]', 'Next lesson', () => lesson(1)], ['[[', 'Previous lesson', () => lesson(-1)], ['f', 'Label every link and button, then type a label to click it', showHints],
       ['o', 'Go to any lesson by name', lessons], ['s', 'Go to a part of this page', sections], ['/', 'Search the lessons', search],
       ['i', 'Into the code editor', editor], ['H', 'Back in history', () => history.back()], ['L', 'Forward in history', () => history.forward()], ['?', 'Show these keys', () => help()]];
-    const EMACS = [['C-n', 'Scroll down', line], ['C-p', 'Scroll up', lineUp], ['C-v', 'Page down', page], ['M-v', 'Page up', pageUp],
+    const MAC = /Mac/.test(navigator.platform), NP = MAC ? 'C-' : 'M-';
+    const EMACS = [[NP + 'n', 'Scroll down', line], [NP + 'p', 'Scroll up', lineUp], ['C-v', 'Page down', page], ['M-v', 'Page up', pageUp],
       ['SPC', 'Page down', page], ['Backspace', 'Page up', pageUp], ['M-<', 'Top of the page', top], ['M->', 'Bottom of the page', bottom],
       ['n', 'Next part of the lesson', () => part(1)], ['p', 'Previous part', () => part(-1)], [']', 'Next lesson', () => lesson(1)], ['[', 'Previous lesson', () => lesson(-1)],
       ['f', 'Label every link and button, then type a label to click it', showHints], ['g', 'Go to any lesson by name', lessons], ['i', 'Go to a part of this page', sections],
@@ -919,7 +926,8 @@ const CC = (() => {
     }
     function closeLayer() { if (layer) { layer.remove(); layer = null; } }
 
-    const combo = e => (e.ctrlKey ? 'C-' : '') + (e.altKey ? 'M-' : '') + (e.metaKey ? 's-' : '') + (e.key === ' ' ? 'SPC' : e.key);
+    const OPTION = { KeyV: 'v', Comma: '<', Period: '>' };
+    const combo = e => (e.ctrlKey ? 'C-' : '') + (e.altKey ? 'M-' : '') + (e.metaKey ? 's-' : '') + (e.key === ' ' ? 'SPC' : MAC && e.altKey && OPTION[e.code] || e.key);
     addEventListener('keydown', e => {
       if (!on() || e.isComposing) return;
       if (hints) return hintKey(e);
@@ -964,33 +972,36 @@ const CC = (() => {
         s.next(); return null; }, lineComment: '#' })); return window.CodeMirror; });
   }
   const MODE = { ocaml: 'text/x-ocaml', c: 'text/x-csrc', uir: 'uir', python: 'text/x-python' }, LANG = { ocaml: 'OCaml', c: 'C', uir: '.uir', python: 'Python' };
+  const INDENT = lang => lang === 'python' ? '    ' : '  ';
 
   // ---- in-browser Python / .uir runner (Pyodide Web Worker) ----
-  let pyWorker = null, pySeq = 0, pyReady = false;
+  let pyWorker = null, pySeq = 0;
   function browserRun(ex, code, submit, onStatus) {
     return new Promise(resolve => {
-      if (!pyWorker) pyWorker = new Worker(new URL(ROOT() + 'assets/py-worker.js?v=47cc884924', location.href));
+      if (!pyWorker) pyWorker = new Worker(new URL(ROOT() + 'assets/py-worker.js?v=498c75f1da', location.href));
       const jobId = ++pySeq;
-      const ms = pyReady ? 12000 : 45000;
-      const timer = setTimeout(() => {
+      let ms = 45000, started = false;
+      const giveUp = () => {
         try { pyWorker.terminate(); } catch {}
-        pyWorker = null; pyReady = false;
-        resolve({ ok: false, error: `timed out after ${ms / 1000}s (infinite loop, or slow connection loading Python?)` });
-      }, ms);
+        pyWorker = null;
+        resolve({ ok: false, error: started ? `Stopped after ${ms / 1000} seconds. Your code is too slow on at least one test, or it loops forever. Look for work it repeats.` : `Stopped after ${ms / 1000} seconds. Python is still loading, probably on a slow connection. Try again.` });
+      };
+      let timer = setTimeout(giveUp, ms);
       const onMsg = ev => {
         const d = ev.data;
         if (d.type === 'status') { if (onStatus) onStatus(d.text); return; }
         if (d.id !== jobId) return;
         clearTimeout(timer);
+        if (d.type === 'running') { started = true; ms = 12000; timer = setTimeout(giveUp, ms); return; }
         pyWorker.removeEventListener('message', onMsg);
         pyWorker.removeEventListener('error', onErr);
-        if (d.type === 'result') { pyReady = true; resolve(d.res); }
+        if (d.type === 'result') resolve(d.res);
         else resolve({ ok: false, error: 'Browser runner failed: ' + d.message + '\n(You can also run locally with python tools/serve.py.)' });
       };
       const onErr = () => {
         clearTimeout(timer);
         try { pyWorker.terminate(); } catch {}
-        pyWorker = null; pyReady = false;
+        pyWorker = null;
         resolve({ ok: false, error: 'Browser runner could not start (offline?). Run locally with python tools/serve.py.' });
       };
       pyWorker.addEventListener('message', onMsg);
@@ -1057,11 +1068,11 @@ const CC = (() => {
       try { CM = await loadCM(); } catch (e) { edDiv.append(h('div', { class: 'ex-offline', text: 'Editor failed to load: ' + e.message })); continue; }
       const draftKey = 'cc-code:' + id;
       const go = submit => canRun ? run(submit) : compare();
-      cm = CM(edDiv, { value: store.get(draftKey) ?? ex.starter, mode: MODE[ex.lang], keyMap: keymap(), lineNumbers: true, indentUnit: 2, tabSize: 2,
+      cm = CM(edDiv, { value: store.get(draftKey) ?? ex.starter, mode: MODE[ex.lang], keyMap: keymap(), lineNumbers: true, indentUnit: INDENT(ex.lang).length, tabSize: INDENT(ex.lang).length,
         matchBrackets: true, autoCloseBrackets: true, styleActiveLine: !TOUCH, viewportMargin: Infinity, showCursorWhenSelecting: true,
         spellcheck: false, autocorrect: false, autocapitalize: false, lineWrapping: true, screenReaderLabel: 'Code editor',
         extraKeys: { 'Ctrl-Enter': () => go(false), 'Cmd-Enter': () => go(false), 'Shift-Ctrl-Enter': () => go(true), 'Shift-Cmd-Enter': () => go(true),
-          Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection('  ') } });
+          Tab: c => c.somethingSelected() ? c.indentSelection('add') : c.replaceSelection(INDENT(ex.lang)) } });
       editors.add(cm);
       if (stuck) stuck.init();
       edDiv.after(keybar(cm, ex.lang, () => go(false), canRun ? 'Run' : 'Compare'));
@@ -1172,12 +1183,12 @@ const CC = (() => {
       onclick: () => { f(); cm.focus(); } });
     const ins = t => act(t, () => cm.replaceSelection(/^[a-z]/.test(t) && t.length > 2 && !t.includes('=') ? t + ' ' : t), t.length > 2);
     return h('div', { class: 'ex-keys', role: 'toolbar', 'aria-label': 'Insert symbols' },
-      act('Tab', () => cm.replaceSelection('  '), true), act('←', () => cm.execCommand('goCharLeft')), act('→', () => cm.execCommand('goCharRight')),
+      act('Tab', () => cm.replaceSelection(INDENT(lang)), true), act('←', () => cm.execCommand('goCharLeft')), act('→', () => cm.execCommand('goCharRight')),
       ...KEYS[lang].map(ins), act('Undo', () => cm.undo(), true), act(runLabel, run, true));
   }
 
   function render(res, submit) {
-    if (!res.ok) return [h('div', { class: 'verdict no', text: /error|invalid/i.test(res.error) ? 'Error' : 'Could not run' }), h('pre', {}, h('code', { text: res.error })),
+    if (!res.ok) return [h('div', { class: 'verdict no', text: res.rule ? 'Not accepted yet' : /^Stopped after/.test(res.error) ? 'Stopped' : /error|invalid/i.test(res.error) ? 'Error' : 'Could not run' }), h('pre', {}, h('code', { text: res.error.replace(/<\/?code>/g, '`') })),
       res.stdout ? h('pre', {}, h('code', { text: res.stdout })) : null].filter(Boolean);
     const all = res.passed === res.total;
     const v = h('div', { class: 'verdict ' + (all ? 'ok' : 'no'), text: all ? (submit ? `Accepted · ${res.total} / ${res.total} tests` : `Examples pass · ${res.total} / ${res.total}`) + (submit ? '' : '. Now submit.') : `Wrong answer · ${res.passed} / ${res.total} passed` });

@@ -2,7 +2,7 @@
 
 Week 9 makes GPU kernels fast. Two things carry most of the speed of a real GEMM, convolution or attention kernel:
 keeping each thread's working set in **registers**, and the **tensor cores**, units that multiply small matrices in
-one step. This week adds a rule that lets `render-cuda` use registers, and three things for tensor cores: the `i8`
+one warp-wide operation. This week adds a rule that lets `render-cuda` use registers, and three things for tensor cores: the `i8`
 dtype, the `warp` axis and the `mma` op. As always, none of it changes a result: `./compile` and `render` still work
 everywhere, and `render-cuda` must still give the oracle's bits. Everything in weeks 1 to 8 still holds. The
 course schedule names tensor cores, upcasting, fast GEMMs, convolutions and flash attention for this week. The rest

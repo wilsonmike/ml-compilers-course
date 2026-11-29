@@ -30,8 +30,8 @@ Iterations of a thread loop may run in any order, at the same time. Two iteratio
 same memory unless both only read it. The rules, checked statically (REJECTED when they fail):
 
 * **No nesting.** A thread loop can't be inside another thread loop. It may be inside an ordinary loop.
-* **Each iteration owns a slice.** Every store in the loop body, and every load of memory the body also stores into,
-  must be at a flat offset of the form `r * S + e`:
+* **Each iteration owns a slice.** Every store to a buffer or shared alloc in the loop body, and every load of memory the body
+  also stores into, must be at a flat offset of the form `r * S + e` (private allocs are exempt):
   * `r` is the thread range, appearing in exactly one term of the offset's sum, as `r` itself (S = 1) or
     `mul r S` / `mul S r` with `S` a positive literal;
   * `e` is the sum of the other terms, none of which depends on `r`, and `0 <= e` and `e + size <= S` must be

@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tensor Cores</title>
 <!-- seo: written by tools/build_seo.py -->
-<meta name="description" content="A tensor core is a part of the GPU that multiplies two small 16×16 matrices in a single step. It was built because machine learning is mostly matrix multiply...">
+<meta name="description" content="A tensor core is a part of the GPU that multiplies two small 16×16 matrices in one warp-wide operation. It was built because machine learning is mostly matrix...">
 <link rel="canonical" href="https://sharpterminal.com/site/week9/03-tensor-cores">
 <meta property="og:site_name" content="Sharp Terminal">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Tensor Cores">
-<meta property="og:description" content="A tensor core is a part of the GPU that multiplies two small 16×16 matrices in a single step. It was built because machine learning is mostly matrix multiply. By the end of this lesson you can write...">
+<meta property="og:description" content="A tensor core is a part of the GPU that multiplies two small 16×16 matrices in one warp-wide operation. It was built because machine learning is mostly matrix multiply. By the end of this lesson you...">
 <meta property="og:url" content="https://sharpterminal.com/site/week9/03-tensor-cores">
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
@@ -20,8 +20,8 @@
 <link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <!-- /seo -->
-<link rel="stylesheet" href="../assets/course.css?v=b993eb4820">
-<script src="../assets/course.js?v=ef0074ed99"></script>
+<link rel="stylesheet" href="../assets/course.css?v=6680626b9a">
+<script src="../assets/course.js?v=344bef0aa1"></script>
 <style>
   .tm { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; max-width: 30rem; }
   .tm .s { font: 0.875rem var(--mono); text-align: center; padding: 6px 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); min-height: 1.9rem; }
@@ -35,7 +35,7 @@
 <main>
 <p class="eyebrow">Week 9 · Lesson 3</p>
 <h1>Tensor cores</h1>
-<p class="lede">A tensor core is a part of the GPU that multiplies two small 16×16 matrices in a single step. It was built because machine learning is mostly matrix multiply. By the end of this lesson you can write .uir that uses one, with the three things the language needs for it: a small integer type, an op for a whole tile and a loop run by warps.</p>
+<p class="lede">A tensor core is a part of the GPU that multiplies two small 16×16 matrices in one warp-wide operation. It was built because machine learning is mostly matrix multiply. By the end of this lesson you can write .uir that uses one, with the three things the language needs for it: a small integer type, an op for a whole tile and a loop run by warps.</p>
 
 <div class="note">
 <span class="label">Goal</span>
@@ -71,14 +71,14 @@
 <h2>One step, thousands of multiply-adds</h2>
 <div class="prose">
 <p>So far, every multiply-add in your kernels was done by one thread, one at a time. A warp of 32 threads gets 32 of them done per step.</p>
-<p>A <b>tensor core</b> is a second kind of arithmetic unit, on NVIDIA GPUs since 2017. It takes two 16×16 matrices A and B and a third one C, and computes <code>C = C + A·B</code> in one step. As in week 7, a small piece of a matrix is a <b>tile</b>. In the product, each element of C gets one row of A times one column of B: 16 pairs of numbers, multiplied and added up.</p>
+<p>A <b>tensor core</b> is a second kind of arithmetic unit, on NVIDIA GPUs since 2017. It takes two 16×16 matrices A and B and a third one C, and computes <code>C = C + A·B</code> as one warp-wide operation. As in week 7, a small piece of a matrix is a <b>tile</b>. In the product, each element of C gets one row of A times one column of B: 16 pairs of numbers, multiplied and added up.</p>
 </div>
 
 <div class="quiz" data-fill="4096 | 4,096">
 <p class="q">Guess first. C has 16×16 elements, and each one takes 16 multiply-adds. How many multiply-adds is one tile product?</p>
 <div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
 <p class="hint">16 · 16 elements, 16 multiply-adds each.</p>
-<div class="why"><p><code>16·16·16 = 4,096</code>, from one instruction.</p></div>
+<div class="why"><p><code>16·16·16 = 4,096</code>, from one call.</p></div>
 </div>
 
 <div class="prose">

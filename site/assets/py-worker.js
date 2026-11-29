@@ -35,6 +35,11 @@ import io, re, sys, json, traceback, contextlib
 def _clip(s, cap=4000):
     return s if len(s) <= cap else s[:cap] + f"\\n... ({len(s) - cap} more chars)"
 
+def _tb(e):
+    t = e.__traceback__
+    while t and t.tb_frame.f_code.co_filename != 'solution.py': t = t.tb_next
+    return ''.join(traceback.format_exception(type(e), e, t))
+
 def _label(ex, t):
     if 'data' in t:
         return '\\n'.join(f"buffer slot {k} starts as [{' '.join(map(str, v))}]" for k, v in t['data'].items()) + f"\\nfinal contents of slot {t.get('out', ex.get('out_slot', 0))}"
@@ -48,13 +53,13 @@ def _grade_python(ex, code, tests, everything):
     try:
         with contextlib.redirect_stdout(buf):
             exec(compile(code, 'solution.py', 'exec'), ns)
-    except (Exception, SystemExit):
-        tb = traceback.format_exc()
+    except (Exception, SystemExit) as e:
+        tb = _tb(e)
         return {'ok': False, 'error': _clip(tb), 'stdout': _clip(buf.getvalue().strip())}
     try:
         show = eval(ex.get('show', 'str'), ns)
-    except Exception:
-        tb = traceback.format_exc()
+    except Exception as e:
+        tb = _tb(e)
         return {'ok': False, 'error': _clip(tb) + "\\n(The error is in the test harness: keep the function name and signature the starter code gives you.)", 'stdout': _clip(buf.getvalue().strip())}
     got = []
     for t in tests:
@@ -88,7 +93,7 @@ def _grade_uir(ex, code, tests, everything):
         except _O.UIRError as e: return {'ok': False, 'error': f"invalid .uir: {e}", 'stdout': ''}
         stripped = '\\n'.join(l.split('#', 1)[0] for l in code.split('\\n'))
         for pat, why in ex.get('require', []):
-            if not re.search(pat, stripped): return {'ok': False, 'error': why, 'stdout': ''}
+            if not re.search(pat, stripped): return {'ok': False, 'rule': True, 'error': why, 'stdout': ''}
         got = []
         for t in tests:
             try:
@@ -101,10 +106,10 @@ def _grade_uir(ex, code, tests, everything):
         return _finish(ex, tests, got, everything, '')
     try:
         names = _O.parse(code)[0]
-        if 'out' not in names: return {'ok': False, 'error': "your program must define %out", 'stdout': ''}
+        if 'out' not in names: return {'ok': False, 'rule': True, 'error': "your program must define %out", 'stdout': ''}
         out = names['out']
         if ex.get('max_ops') is not None and (n := _O.count_ops(out)) > ex['max_ops']:
-            return {'ok': False, 'error': f"%out uses {n} ops; this exercise allows at most {ex['max_ops']}", 'stdout': ''}
+            return {'ok': False, 'rule': True, 'error': f"%out uses {n} ops; this exercise allows at most {ex['max_ops']}", 'stdout': ''}
     except _O.UIRError as e:
         return {'ok': False, 'error': f"invalid .uir: {e}", 'stdout': ''}
     got = []
@@ -146,6 +151,7 @@ self.onmessage = async (ev) => {
       graderInstalled = true;
     }
     py.globals.set('_payload_json', '{"ex":' + (ex.raw || JSON.stringify(ex)) + ',"code":' + JSON.stringify(code) + ',"submit":' + JSON.stringify(!!submit) + '}');
+    self.postMessage({ type: 'running', id });
     const resJson = await py.runPythonAsync('_run_job(_payload_json)');
     self.postMessage({ type: 'result', id, res: JSON.parse(resJson) });
   } catch (err) {

@@ -1738,7 +1738,7 @@ def render_c(names, target='c', week=None):
           lines.append(f"{pad}}}"); lines.append(f"{pad}UIR_DEVICE(0);")
           continue
         if cuda and ax == 'global':              # a kernel: one block per value of r, launched by the host function
-          if in_kernel[0] or depth != (2 if dev[0] is not None else 1): raise UIRError("render-cuda: a global loop must be at the top level, or directly inside a device loop")
+          if in_kernel[0] or depth != (2 if dev[0] is not None else 1): raise UIRError("render-cuda: a global loop must be at the top level" + ("" if week is not None and week < 10 else ", or directly inside a device loop"))
           fn = f"k{len(fns)}"; start = len(lines)
           bs = next((x[2].src[0].arg * (32 if axis_of(x[2]) == 'warp' else 1) for x in iter_loops(body) if axis_of(x[2]) in PHASE), 1)
           if w9: mine.update(per_thread(body, privates.get(id(r), ())))

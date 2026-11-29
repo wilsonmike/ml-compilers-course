@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Compiler Bug Hunt</title>
 <!-- seo: written by tools/build_seo.py -->
-<meta name="description" content="Ten real compiler bugs from weeks 1 to 9, each taken straight from the course&#x27;s planted-bug suite. Read the failing test, then click the exact line in the...">
+<meta name="description" content="Ten real compiler bugs from weeks 1 to 8, each taken straight from the course&#x27;s planted-bug suite. Read the failing test, then click the exact line in the...">
 <link rel="canonical" href="https://sharpterminal.com/site/resources/bug-hunts">
 <meta property="og:site_name" content="Sharp Terminal">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Compiler Bug Hunt">
-<meta property="og:description" content="Ten real compiler bugs from weeks 1 to 9, each taken straight from the course&#x27;s planted-bug suite. Read the failing test, then click the exact line in the compiler that breaks it.">
+<meta property="og:description" content="Ten real compiler bugs from weeks 1 to 8, each taken straight from the course&#x27;s planted-bug suite. Read the failing test, then click the exact line in the compiler that breaks it.">
 <meta property="og:url" content="https://sharpterminal.com/site/resources/bug-hunts">
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
@@ -20,14 +20,14 @@
 <link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <!-- /seo -->
-<link rel="stylesheet" href="../assets/course.css?v=b993eb4820">
-<script src="../assets/course.js?v=ef0074ed99"></script>
+<link rel="stylesheet" href="../assets/course.css?v=6680626b9a">
+<script src="../assets/course.js?v=344bef0aa1"></script>
 </head>
 <body data-root="../">
 <main>
   <p class="eyebrow">Interactive challenge</p>
   <h1>Compiler bug hunt</h1>
-  <p class="lede">Ten real compiler bugs from weeks 1 to 9, each taken straight from the course's planted-bug suite. Read the failing test, then click the exact line in the compiler that breaks it.</p>
+  <p class="lede">Ten real compiler bugs from weeks 1 to 8, each taken straight from the course's planted-bug suite. Read the failing test, then click the exact line in the compiler that breaks it.</p>
 
   <div class="bh-nav" aria-label="Bug hunt selector">
     <div class="bh-tabs" role="tablist" aria-label="Bugs 1 to 10" id="bh-tabs"></div>
@@ -91,9 +91,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     { id: 'w1-cache', week: 'Week 1', title: 'One function, two calls, same stale answer',
       lesson: ['week1/05-call-and-param.html', '1.5 call and param'],
-      test: '%x  = param [] slot=0 dtype=i32 addrspace=ALU\n%b  = add %x 1\n%r1 = call %b 10\n%r2 = call %b 20\n%t  = assert %r2 21',
-      expect: 'MATCH (%r2 evaluates to 21)',
-      got: 'MISMATCH (%r2 returned 11)',
+      test: '%x  = param [] slot=0 dtype=i32 addrspace=ALU\n%b  = add %x 1\n%r1 = call %b 10\n%r2 = call %b 20\n%s  = add %r1 %r2\n%t  = assert %s 32',
+      expect: 'MATCH (%r1 is 11, %r2 is 21, their sum is 32)',
+      got: 'MISMATCH (%r2 reused 11, the sum came out 22)',
       py: { bugs: [1], lines: [
         'memo = {}',
         'def eval_node(u, args):',
@@ -158,23 +158,27 @@ document.addEventListener('DOMContentLoaded', () => {
       test: 'Loop runs 4 times, adding 1 to %acc on each iteration.\nWhich line in this .uir program breaks the accumulator?',
       expect: 'Final %acc1 value is 4',
       got: 'Final %acc1 value is 1',
-      py: { bugs: [9], lines: [
+      py: { bugs: [11], lines: [
         '%acc  = alloc 1 dtype=i32',
         '%i    = range 4',
         '%v    = shrink %acc 0 []',
         '%cur  = load %v',
-        '%nxt  = add %cur 1',
+        '%z    = mul %i 0',
+        '%one  = add %z 1',
+        '%nxt  = add %cur %one',
         '%s    = store %v %nxt',
         '%e    = end %s %i',
         '%acc1 = after %acc %e',
         '%dbg  = add %cur 0   # used in a top-level assert',
       ] },
-      ml: { bugs: [9], lines: [
+      ml: { bugs: [11], lines: [
         '%acc  = alloc 1 dtype=i32',
         '%i    = range 4',
         '%v    = shrink %acc 0 []',
         '%cur  = load %v',
-        '%nxt  = add %cur 1',
+        '%z    = mul %i 0',
+        '%one  = add %z 1',
+        '%nxt  = add %cur %one',
         '%s    = store %v %nxt',
         '%e    = end %s %i',
         '%acc1 = after %acc %e',
@@ -224,9 +228,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     { id: 'w6-postorder', week: 'Week 6', title: 'Autodiff shares added in reverse order',
       lesson: ['week6/03-autodiff.html', '6.3 Automatic differentiation'],
-      test: 'Test: grad_accumulation_order_inner\nShared %x is used on both sides of add; floating-point addition is not associative.',
-      expect: 'f32 bits 0x3f800001',
-      got: 'f32 bits 0x3f800000',
+      test: 'Test: grad_accumulation_order_inner\nAn inner node %h feeds three operands, so it gets three gradient shares, and f32 addition is not associative.',
+      expect: 'f32 bits 0x40000000 (2.0)',
+      got: 'f32 bits 0x40000001',
       py: { bugs: [8], lines: [
         'stack, done, order = [(y, False)], set(), []',
         'while stack:',

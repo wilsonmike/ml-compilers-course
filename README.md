@@ -27,12 +27,12 @@ those, and puts a diagram before every idea.
 | 9 | GPUs, part 2: registers, fast GEMMs, tensor cores, convolutions, flash attention | 6 | 52 | [uir-week9.md](spec/uir-week9.md) |
 | 10 | multiple GPUs: device loops, shards, moving memory, a sharded GEMM, training on several GPUs | 6 | 26 | [uir-week10.md](spec/uir-week10.md) |
 
-1,200 quizzes with hints and answers, 437 graded exercises (167 of them in Python) and 1111 compiler tests. `_reference/mutants.py` plants 298 plausible bugs in the reference compiler, one at a time, and each one must
+About 1,200 quizzes with hints and answers, 437 graded exercises (167 of them in Python) and 1111 compiler tests. `_reference/mutants.py` plants 298 plausible bugs in the reference compiler, one at a time, and each one must
 make some test fail. One, per-thread memory kept in shared memory, gives the same answers and only fails a speed test on a real GPU, so the run lists it on its own line. With `--checks` it
 also switches off each of the reference compiler's validations and simplifier rules, one at a time: most of these are caught, and the
 rest are either backed up by a second check that rejects the same program or can't be reached by a valid one. Week 1 follows the official 10-411
 [week 1 reference](https://10-411.com/assignments/week1.pdf): its format, semantics and outcomes. The format for weeks 2
-to 9 is our own until the official one for each week is published, and then those specs and tests migrate.
+to 10 is our own until the official one for each week is published, and then those specs and tests migrate.
 
 ## Taking the course
 
