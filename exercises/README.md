@@ -20,7 +20,7 @@ The page's prompt HTML stays in the page. The editor, examples, tests count, and
 
 ```json
 {
-  "id": "w0-c-sum-array",            // matches the file name; prefix w0- to w5-, the lesson's week
+  "id": "w0-c-sum-array",            // matches the file name; prefix w0- to w10- for the lesson's week, or s, lp-, lo-, hi-
   "lang": "c",                       // "c" | "ocaml" | "python" | "uir"
   "title": "Sum an array with a pointer",
   "starter": "int sum(const int *p, int n) {\n  return 0;\n}\n",
@@ -44,7 +44,7 @@ The page's prompt HTML stays in the page. The editor, examples, tests count, and
 * **python**: `expr` is a Python expression evaluated in the student's module, printed with `show`, a one-argument
   printer such as `str` or `lambda v: 'error' if v is None else str(v)`. Exceptions are reported per test. The code runs
   under the same Python as the course (3.10 or newer), isolated with `-I`.
-* **uir**: the program must define `%out` over params. A test is `{"args": [5, -1], "expect": "4"}`.
+* **uir**: the program must define `%out` over params. A test is `{"args": [5, -1], "expect": "4"}`. With `"mode": "buffers"` there is no `%out`. A test is `{"data": {"0": [1, 2]}, "expect": "[2 4]"}`: it fills buffer slots and compares the final contents of `out_slot`, or of the test's own `out`.
   Values print like the oracle (`-3`, `true`, `0.5`, `nan`, `[1 2 3]`).
 
 ## Language tracks

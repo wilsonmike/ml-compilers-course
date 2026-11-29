@@ -33,13 +33,14 @@ def describe(path):
     elif l.startswith('speed:'): kind = 'render, speed ' + l.split(':', 1)[1].strip()
     elif l == 'cuda': kind = 'cuda'
     elif l == 'cuda: invalid': kind = 'cuda: invalid'
+    elif l.startswith('cuda copy:'): kind = 'cuda, copy budget ' + l.split(':', 1)[1].strip()
     elif l.startswith('cuda speed:'): kind = 'cuda, speed ' + l.split(':', 1)[1].strip()
   head = []
   for l in open(path, encoding='utf-8').read().split('\n'):
     if not l.startswith('#'): break
     head.append(l[1:].strip())
-  why = ' '.join(l for l in head if l and not re.match(r'(expect|simplify|render check|time|max_bytes|speed|cuda speed):|render$|cuda$|cuda: invalid$', l))
-  return kind, why
+  why = ' '.join(l for l in head if l and not re.match(r'(expect|simplify|render check|time|max_bytes|speed|cuda speed|cuda copy):|render$|cuda$|cuda: invalid$', l))
+  return kind, re.sub(r'\.{20,}|( padding){4,}.*', '', why).strip()
 
 def page(week, rows):
   esc = html.escape

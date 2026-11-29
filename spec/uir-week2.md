@@ -138,7 +138,7 @@ clang -std=c11 -O2 -ffp-contract=off -fsanitize=undefined -fsanitize-trap=undefi
 
 so the C must have **no undefined behavior**: signed overflow, `INT_MIN / -1`, oversized shifts and
 reading uninitialized memory all trap. Your i32 `add` has to wrap the C way (through `uint32_t`).
-C's `/` and `%` truncate, and `div` and `mod` floor, so they only agree when both sides are non-negative.
+C's `/` and `%` truncate, and `div` and `mod` floor, so plain `/` and `%` are only safe when the left side is never negative and the right side is positive.
 Otherwise render a small helper that adjusts the C result, and handles a zero divisor (-1 for `div`, `x` for
 `mod`) and -1 (where C's `INT_MIN / -1` is undefined). `shl` shifts by `y & 31`. An f32 to i32 `cast` needs a
 helper too: C's `(int32_t)x` is undefined for NaN and out-of-range values.

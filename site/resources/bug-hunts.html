@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Compiler Bug Hunt</title>
 <!-- seo: written by tools/build_seo.py -->
-<meta name="description" content="Ten real compiler bugs from weeks 1 to 8, each taken straight from the course&#x27;s planted-bug suite. Read the failing test, then click the exact line in the...">
+<meta name="description" content="Ten bugs from weeks 1 to 8, most of them from the course&#x27;s planted-bug suite. Read the failing test, then click the exact line that breaks it.">
 <link rel="canonical" href="https://sharpterminal.com/site/resources/bug-hunts">
 <meta property="og:site_name" content="Sharp Terminal">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Compiler Bug Hunt">
-<meta property="og:description" content="Ten real compiler bugs from weeks 1 to 8, each taken straight from the course&#x27;s planted-bug suite. Read the failing test, then click the exact line in the compiler that breaks it.">
+<meta property="og:description" content="Ten bugs from weeks 1 to 8, most of them from the course&#x27;s planted-bug suite. Read the failing test, then click the exact line that breaks it.">
 <meta property="og:url" content="https://sharpterminal.com/site/resources/bug-hunts">
 <meta name="twitter:card" content="summary">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
@@ -27,7 +27,7 @@
 <main>
   <p class="eyebrow">Interactive challenge</p>
   <h1>Compiler bug hunt</h1>
-  <p class="lede">Ten real compiler bugs from weeks 1 to 8, each taken straight from the course's planted-bug suite. Read the failing test, then click the exact line in the compiler that breaks it.</p>
+  <p class="lede">Ten bugs from weeks 1 to 8, most of them from the course's planted-bug suite. Read the failing test, then click the exact line that breaks it.</p>
 
   <div class="bh-nav" aria-label="Bug hunt selector">
     <div class="bh-tabs" role="tablist" aria-label="Bugs 1 to 10" id="bh-tabs"></div>
@@ -188,9 +188,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     { id: 'w4-negzero', week: 'Week 4', title: 'The lost minus sign on -0.0',
       lesson: ['week4/02-reduce-expand.html', '4.2 Reduce and expand'],
-      test: '%b = buffer 1 [-0.0] dtype=f32 slot=0\n%v = load %b\n%r = reduce %v op=add\n%t = assert %r -0.0',
-      expect: 'f32 bits 0x80000000 (-0.0)',
-      got: 'f32 bits 0x00000000 (+0.0)',
+      test: '%b = buffer 1 [-0.0] dtype=f32 slot=0\n%v = load %b\n%r = reduce %v op=add\n%i = recip %r\n%t = assert %i -inf',
+      expect: 'MATCH (%r is -0.0, so recip gives -inf)',
+      got: 'MISMATCH (%r is +0.0, so recip gives inf)',
       py: { bugs: [2], lines: [
         'def eval_reduce_add(vals):',
         '    acc = 0.0',
@@ -255,7 +255,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     { id: 'w8-barrier', week: 'Week 8', title: 'The shared-memory race condition',
       lesson: ['week8/03-shared-memory.html', '8.3 Shared memory and barriers'],
-      test: 'Test: c_reverse_shared (64 floats reversed through shared memory)\nPhase 1 writes sh[t] = in[t], then phase 2 reads sh[63 - t].',
+      test: 'Test: c_reverse_shared (shown for one block: 64 floats reversed through shared memory)\nPhase 1 writes sh[t] = in[t], then phase 2 reads sh[63 - t].',
       expect: 'Exact reversed array on every run',
       got: 'Intermittent zeros and stale values in emulator and GPU',
       py: { bugs: [5, 6, 7], lines: [
@@ -265,7 +265,7 @@ document.addEventListener('DOMContentLoaded', () => {
         '{ int32_t t = threadIdx.x;',
         '  a0[t] = b0[t]; }',
         '{ int32_t t = threadIdx.x;',
-        '  b0[t] = a0[63 - t]; }',
+        '  b1[t] = a0[63 - t]; }',
         '__syncthreads();',
       ] },
       ml: { bugs: [5, 6, 7], lines: [
@@ -275,7 +275,7 @@ document.addEventListener('DOMContentLoaded', () => {
         '{ int32_t t = threadIdx.x;',
         '  a0[t] = b0[t]; }',
         '{ int32_t t = threadIdx.x;',
-        '  b0[t] = a0[63 - t]; }',
+        '  b1[t] = a0[63 - t]; }',
         '__syncthreads();',
       ] },
       why: 'Warps execute independently. Without __syncthreads() between line 5 and line 6, warp 0 can already read a0[63 - t] before warp 1 has finished writing a0[32..63]. Every local and warp phase must end with __syncthreads().' },

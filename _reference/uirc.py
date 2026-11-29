@@ -121,6 +121,7 @@ def build(op, src, attrs):
   n = len(src)
   if op in SUGAR:                               # week 6: rewritten into core ops
     return desugar(op, src, need)
+  if WEEK < 4 and op in ALU: need(all(not s.shape for s in src), "ALU ops take scalars before week 4")
   if op == 'gradient':
     need(n == 2, "gradient LOSS X")
     return grad(src[0], src[1])
@@ -261,7 +262,7 @@ def build(op, src, attrs):
     if n == 0: return VOID
     need(len({s.shape for s in src}) == 1, "stack operands must share one shape")
     need(len({s.dtype for s in src}) == 1, "stack operands must share one dtype")
-    if WEEK == 1: need(not src[0].shape, "week 1 shapes have rank 0 or 1, so stack takes scalars")
+    if WEEK < 5: need(not src[0].shape, "shapes have rank 0 or 1 before week 5, so stack takes scalars")
     return UOp('stack', src, None, src[0].dtype, (n,) + src[0].shape)
   if op == 'index':
     need(n >= 2 and n - 1 <= len(src[0].shape), "index X j0 ...: at most one index per axis")
@@ -971,7 +972,7 @@ def linearize(roots, universe=()):
     if n.op != 'load' or id(n) not in cons: continue
     base, P = paths[id(n)], common([paths[id(c)] for c in cons[id(n)]])
     if len(P) <= len(base) or any(a is not b for a, b in zip(P, base)): continue
-    inner = base + (P[len(base)],)
+    inner = P
     if any(len(paths[id(st)]) >= len(inner) and all(a is b for a, b in zip(paths[id(st)], inner)) for st in stores_of.get(id(version_of(n.src[0])), [])):
       paths[id(n)] = P
   loads_of = {}

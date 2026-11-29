@@ -27,7 +27,7 @@ The fold order matters for f32 (rounding happens after every step) and the grade
 bit, so your reduce must accumulate left to right, starting from the first element. For `max`, NaN
 semantics are week 2's: any NaN makes the result NaN.
 
-Computed rank-1 values (ALU ops, `expand`, `reduce`, `stage`) may not depend on an open range from a hand-written week 3 loop (vector `load`/`store` views inside a loop are allowed from weeks 7–8). Bounds analysis widens `expand`, `reduce` and `stage` to the full range of their dtype.
+Computed rank-1 values (ALU ops, `expand`, `reduce`, `stage`) may not depend on an open range from a hand-written week 3 loop (a `load` or `store` of a vector view inside a loop is allowed, as in week 3). Bounds analysis widens `expand`, `reduce` and `stage` to the full range of their dtype.
 
 ## 3. Rangeify and materialization
 

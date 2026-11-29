@@ -22,8 +22,8 @@ Op names may now contain digits after the first letter (`exp2`). The grammar is 
 `exp2 x`, `log2 x`, `sqrt x` and `sin x` take an f32 value of any shape and work elementwise. Each is
 **defined** by the exact core-op program below, applied to every element. Your results must match
 it bit for bit, so implement exactly these steps (your own polynomial, however accurate, will differ in
-the last bit). The definitions are accurate: `exp2`, `log2` and `sqrt` are within about 1.5 units in the
-last place of the true value, and `sin` is within 3e-7 of it for `|x| ≤ 10000` (beyond that its result
+the last bit). The definitions are accurate: `exp2` and `sqrt` are within about 1.5 units in the
+last place of the true value, `log2` is within about 3.5, and `sin` is within 3e-7 of it for `|x| ≤ 10000` (beyond that its result
 is still a number in `[-1, 1]`, just not a meaningful one).
 
 Each body below is a call body: `%x` is the argument and `%r` the result. `floor` is sugar

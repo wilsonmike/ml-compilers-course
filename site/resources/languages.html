@@ -109,7 +109,7 @@ def uop(op, dtype, src=(), arg=None) -&gt; UOp:
     <p><code>functools.cache</code> on an evaluator is one global table that lives forever. That's fine for a pure property of a node, like its dtype or shape. It's wrong for values that depend on a <code>call</code>'s arguments: the same body called with 3 and then with 4 returns the first answer twice. Use a plain dict created at the start of each call for those.</p>
 
     <h3>An explicit worklist instead of deep recursion</h3>
-    <p>Python stops at about 1000 nested calls (<code>sys.getrecursionlimit()</code>). Week 1's budget keeps programs under 100 nodes, but from week 2 the budgets are lifted, and a long chain of ops is deeper than that. Raising the limit works until the C stack overflows and the process dies with no message. Walk the graph with your own stack instead. The trick for "sources before the node" is to push each node twice:</p>
+    <p>Python stops at about 1000 nested calls (<code>sys.getrecursionlimit()</code>). Week 1's budget keeps programs under 100 nodes, but from week 2 the budgets are lifted, and a long chain of ops is deeper than that. Raising the limit works for a while, but on Python 3.10, or when the calls pass through C code such as <code>sum</code>, a deep enough walk overflows the C stack and the process can die with no message. Walk the graph with your own stack instead. The trick for "sources before the node" is to push each node twice:</p>
     <pre><code>stack, done = [(root, False)], set()
 while stack:
   u, expanded = stack.pop()
@@ -317,7 +317,7 @@ end</code></pre>
 
   <div class="only-python">
     <h3>A thread body in its own list</h3>
-    <p>Point your emitter at a fresh list of lines for the thread loop's body, and keep a dict from every C name you emit to its C type. The free names from lesson 7.5 are then set arithmetic: names used, minus names declared, minus the loop variable. Each free name becomes a field of the context struct, typed from that dict. Write the struct, the static function and the <code>uir_parallel_for</code> call from those pieces, and put the function above <code>kernel</code> in the output, since C needs it declared first.</p>
+    <p>Point your emitter at a fresh list of lines for the thread loop's body, and keep a dict from every C name you emit to its C type. The free variables from lesson 7.5 are then set arithmetic: names used, minus names declared, minus the loop variable. Each free name becomes a field of the context struct, typed from that dict. Write the struct, the static function and the <code>uir_parallel_for</code> call from those pieces, and put the function above <code>kernel</code> in the output, since C needs it declared first.</p>
     <div class="trap"><span class="label">Set order changes between runs</span>
       <p>Python randomizes string hashing per process, so iterating a <code>set</code> of names gives a different order each run. Your C stays correct, but the struct's fields move around and every diff against the oracle is noisy. Sort the free names before writing the struct.</p>
     </div>
@@ -329,7 +329,7 @@ end</code></pre>
 
   <div class="only-ocaml">
     <h3>A thread body in its own <code>Buffer</code></h3>
-    <p>Render the thread loop's body into a second <code>Buffer.t</code>, and keep a <code>Hashtbl</code> from every C name you emit to its C type. With <code>module SS = Set.Make (String)</code>, the free names from lesson 7.5 are <code>SS.diff</code> of the names used and the names declared, minus the loop variable. <code>SS.elements</code> returns them sorted, so the context struct comes out the same on every run. Collect the outlined functions in a third buffer and print it above <code>kernel</code>, since C needs a function declared before its first use.</p>
+    <p>Render the thread loop's body into a second <code>Buffer.t</code>, and keep a <code>Hashtbl</code> from every C name you emit to its C type. With <code>module SS = Set.Make (String)</code>, the free variables from lesson 7.5 are <code>SS.diff</code> of the names used and the names declared, minus the loop variable. <code>SS.elements</code> returns them sorted, so the context struct comes out the same on every run. Collect the outlined functions in a third buffer and print it above <code>kernel</code>, since C needs a function declared before its first use.</p>
     <h3>Unrolling an upcast loop</h3>
     <p>Emit the body once per value of the range, with the range's entry in your name table set to <code>"0"</code>, then <code>"1"</code>, and so on. Each copy declares the same values again, so either give them fresh names per copy or wrap each copy in its own <code>{ }</code> block.</p>
     <h3>Private allocs in your interpreter</h3>
