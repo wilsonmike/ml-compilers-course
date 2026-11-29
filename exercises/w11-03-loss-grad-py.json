@@ -1,0 +1,50 @@
+{
+ "id": "w11-03-loss-grad-py",
+ "lang": "python",
+ "title": "The gradient of the loss",
+ "prompt": "<p>Write <code>loss_grad(z, right)</code>. <code>z</code> is a list of logits for one place and <code>right</code> is the number of the right token. Return the gradient of the loss for each logit: softmax of <code>z</code>, minus 1 at <code>right</code>. Subtract the largest logit first, so a logit of 1000 does not overflow. <code>math.exp</code> is imported. Answers are compared to four decimals.</p>",
+ "show": "lambda g: ' '.join('%.4f' % x for x in g)",
+ "starter": "import math\n\ndef loss_grad(z: list[float], right: int) -> list[float]:\n    return [0.0 for x in z]\n",
+ "tests": [
+  {
+   "expr": "loss_grad([0.0, 0.0], 0)",
+   "expect": "-0.5000 0.5000",
+   "sample": true
+  },
+  {
+   "expr": "loss_grad([1.0, 2.0, 3.0, 4.0], 2)",
+   "expect": "0.0321 0.0871 -0.7631 0.6439",
+   "sample": true
+  },
+  {
+   "expr": "loss_grad([0.0, 0.0, 0.0, 0.0], 1)",
+   "expect": "0.2500 -0.7500 0.2500 0.2500"
+  },
+  {
+   "expr": "loss_grad([1000.0, 999.0], 1)",
+   "expect": "0.7311 -0.7311"
+  },
+  {
+   "expr": "loss_grad([-5.0, -7.0, -6.0], 0)",
+   "expect": "-0.3348 0.0900 0.2447"
+  },
+  {
+   "expr": "loss_grad([3.0], 0)",
+   "expect": "0.0000"
+  },
+  {
+   "expr": "loss_grad([12.0, 0.0, 0.0, 0.0], 3)",
+   "expect": "1.0000 0.0000 0.0000 -1.0000"
+  },
+  {
+   "expr": "loss_grad([0.0] * 12, 7)",
+   "expect": "0.0833 0.0833 0.0833 0.0833 0.0833 0.0833 0.0833 -0.9167 0.0833 0.0833 0.0833 0.0833"
+  }
+ ],
+ "hints": [
+  "Three moves: find the largest logit, turn the rest into softmax probabilities, then subtract 1 in one spot.",
+  "`top = max(z)`, then `e` is the list of `math.exp(x - top)`. Divide each entry by the sum of `e`.",
+  "Finish with `g[right] = g[right] - 1.0` and return `g`."
+ ],
+ "explain": "The gradient of the loss for a logit is the probability the model gave that token, minus 1 if it is the right token. So the right token's entry is the only one that can be negative, and the entries always add up to 0. With two equal logits it is `-0.5 0.5`: raise one, lower the other. With a single token there is nothing to choose, so the gradient is 0."
+}

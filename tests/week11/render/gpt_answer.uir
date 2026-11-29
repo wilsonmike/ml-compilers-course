@@ -1,0 +1,158 @@
+# render check: slot 2 >= 990
+# steps: 10
+# time: 120
+# max_bytes: 120000
+# the trained GPT answers 1000 sums it never saw, 100 per call
+%prob    = buffer 9000 dtype=i32 slot=0 url=data/add-held.i32 sha256=46076dfd7bc782c883d928585350bf15c912ff22fac961507951c42de22102ca
+%w       = buffer 9216 dtype=f32 slot=1 url=data/gpt-trained.f32 sha256=fe569867ec62ac4c9ed9c303d1a361666cd1656d9670c086c16914076436dd95
+%right   = buffer 1 dtype=i32 slot=2
+%step    = buffer 1 dtype=i32 slot=3
+%cls     = buffer 12 [0 1 2 3 4 5 6 7 8 9 10 11] dtype=i32 slot=4
+%classes = load %cls
+%causal  = buffer 64 [0.0 -1e9 -1e9 -1e9 -1e9 -1e9 -1e9 -1e9 0.0 0.0 -1e9 -1e9 -1e9 -1e9 -1e9 -1e9 0.0 0.0 0.0 -1e9 -1e9 -1e9 -1e9 -1e9 0.0 0.0 0.0 0.0 -1e9 -1e9 -1e9 -1e9 0.0 0.0 0.0 0.0 0.0 -1e9 -1e9 -1e9 0.0 0.0 0.0 0.0 0.0 0.0 -1e9 -1e9 0.0 0.0 0.0 0.0 0.0 0.0 0.0 -1e9 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0] dtype=f32 slot=5
+%maskv   = load %causal
+%mask    = reshape %maskv [8 8]
+%stv     = shrink %step 0 []
+%st      = load %stv
+%bi      = mod %st 10
+%off     = mul %bi 900
+%rowv    = shrink %prob %off [900]
+%rows    = load %rowv
+%rowst   = reshape %rows [100 9]
+%inpt    = shrink %rowst 0 0 [100 8]
+%idst    = reshape %inpt [800]
+%outt    = shrink %rowst 0 6 [100 3]
+%wantt   = reshape %outt [300]
+%flat    = load %w
+%embv    = shrink %flat 0 [384]
+%emb     = reshape %embv [12 32]
+%posv    = shrink %flat 384 [256]
+%pos     = reshape %posv [8 32]
+%wqv     = shrink %flat 640 [1024]
+%wq      = reshape %wqv [32 32]
+%wkv     = shrink %flat 1664 [1024]
+%wk      = reshape %wkv [32 32]
+%wvv     = shrink %flat 2688 [1024]
+%wv      = reshape %wvv [32 32]
+%wov     = shrink %flat 3712 [1024]
+%wo      = reshape %wov [32 32]
+%wav     = shrink %flat 4736 [2048]
+%wa      = reshape %wav [32 64]
+%wbv     = shrink %flat 6784 [2048]
+%wb      = reshape %wbv [64 32]
+%wuv     = shrink %flat 8832 [384]
+%wu      = reshape %wuv [32 12]
+%ohir    = reshape %idst [800 1]
+%ohi     = expand %ohir [800 12]
+%ohcr    = reshape %classes [1 12]
+%ohc     = expand %ohcr [800 12]
+%ohq     = cmpeq %ohi %ohc
+%oh      = cast %ohq dtype=f32
+%xem     = matmul %oh %emb
+%xe      = stage %xem
+%xb      = reshape %xe [100 8 32]
+%psr     = reshape %pos [1 8 32]
+%ps      = expand %psr [100 8 32]
+%xp      = add %xb %ps
+%x       = stage %xp
+%xf      = reshape %x [800 32]
+%qm      = matmul %xf %wq
+%q       = stage %qm
+%qh      = reshape %q [100 8 2 16]
+%qp      = permute %qh [0 2 1 3]
+%qf      = reshape %qp [200 8 16]
+%km      = matmul %xf %wk
+%k       = stage %km
+%kh      = reshape %k [100 8 2 16]
+%kp      = permute %kh [0 2 1 3]
+%kf      = reshape %kp [200 8 16]
+%vm      = matmul %xf %wv
+%v       = stage %vm
+%vh      = reshape %v [100 8 2 16]
+%vp      = permute %vh [0 2 1 3]
+%vf      = reshape %vp [200 8 16]
+%kt      = permute %kf [0 2 1]
+%scar    = reshape %qf [200 8 16 1]
+%sca     = expand %scar [200 8 16 8]
+%scbr    = reshape %kt [200 1 16 8]
+%scb     = expand %scbr [200 8 16 8]
+%scm     = mul %sca %scb
+%sck     = permute %scm [2 0 1 3]
+%scs     = reduce %sck op=add pop=1
+%sc      = stage %scs
+%sd      = expand 0.25 [200 8 8]
+%ss      = mul %sc %sd
+%mkr     = reshape %mask [1 8 8]
+%mk      = expand %mkr [200 8 8]
+%sm      = add %ss %mk
+%atxp    = permute %sm [2 0 1]
+%atx     = reduce %atxp op=max pop=1
+%atd     = detach %atx
+%attr    = reshape %atd [200 8 1]
+%att     = expand %attr [200 8 8]
+%atz     = sub %sm %att
+%atf     = exp %atz
+%ate     = stage %atf
+%atup    = permute %ate [2 0 1]
+%atu     = reduce %atup op=add pop=1
+%ats     = stage %atu
+%atvr    = reshape %ats [200 8 1]
+%atv     = expand %atvr [200 8 8]
+%atq     = fdiv %ate %atv
+%at      = stage %atq
+%yar     = reshape %at [200 8 8 1]
+%ya      = expand %yar [200 8 8 16]
+%ybr     = reshape %vf [200 1 8 16]
+%yb      = expand %ybr [200 8 8 16]
+%ym      = mul %ya %yb
+%yk      = permute %ym [2 0 1 3]
+%ys      = reduce %yk op=add pop=1
+%y       = stage %ys
+%yh      = reshape %y [100 2 8 16]
+%yp      = permute %yh [0 2 1 3]
+%yf      = reshape %yp [800 32]
+%om      = matmul %yf %wo
+%o       = stage %om
+%xa      = add %xf %o
+%x_1     = stage %xa
+%zam     = matmul %x_1 %wa
+%za      = stage %zam
+%z       = relu %za
+%zbm     = matmul %z %wb
+%zb      = stage %zbm
+%xz      = add %x_1 %zb
+%x_2     = stage %xz
+%xs      = reshape %x_2 [100 8 32]
+%xl      = shrink %xs 0 5 0 [100 3 32]
+%xt      = reshape %xl [300 32]
+%lgm     = matmul %xt %wu
+%lg      = stage %lgm
+%oldv    = shrink %right 0 []
+%old     = load %oldv
+%worir   = reshape %wantt [300 1]
+%wori    = expand %worir [300 12]
+%worcr   = reshape %classes [1 12]
+%worc    = expand %worcr [300 12]
+%worq    = cmpeq %wori %worc
+%wor     = cast %worq dtype=f32
+%bestrp  = permute %lg [1 0]
+%bestr   = reduce %bestrp op=max pop=1
+%gotr    = mul %lg %wor
+%pickrp  = permute %gotr [1 0]
+%pickr   = reduce %pickrp op=add pop=1
+%missr   = cmplt %pickr %bestr
+%zeror   = expand 0 [300]
+%oner    = expand 1 [300]
+%hitr    = where %missr %zeror %oner
+%hrr     = reshape %hitr [100 3]
+%hpr     = permute %hrr [1 0]
+%allr    = reduce %hpr op=mul pop=1
+%rightr  = reduce %allr op=add
+%tot     = add %old %rightr
+%rgw     = shrink %right 0 []
+%rgs     = store %rgw %tot
+%rg1     = after %right %rgs
+%sn      = add %st 1
+%spw     = shrink %step 0 []
+%sps     = store %spw %sn
+%sp1     = after %step %sps

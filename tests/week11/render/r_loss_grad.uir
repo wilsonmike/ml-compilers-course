@@ -1,0 +1,17 @@
+# render
+# cross-entropy of one row of logits, and its gradient
+%b  = buffer 4 [1.5 -2.0 0.25 3.0] dtype=f32 slot=0
+%x  = load %b
+%m  = reduce %x op=max
+%md = detach %m
+%me = expand %md [4]
+%z  = sub %x %me
+%e  = exp %z
+%s  = reduce %e op=add
+%ls = log %s
+%pk = index %z 2
+%L  = sub %ls %pk
+%g  = gradient %L %x
+%res = buffer 4 dtype=f32 slot=9
+%rst = store %res %g
+%res1 = after %res %rst

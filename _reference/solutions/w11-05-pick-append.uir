@@ -1,0 +1,24 @@
+%lg   = buffer 5 dtype=f32 slot=0
+%cls  = buffer 5 [0 1 2 3 4] dtype=i32 slot=1
+%toks = buffer 7 dtype=i32 slot=2
+%ps   = buffer 1 dtype=i32 slot=3
+%psv  = shrink %ps 0 []
+%raw  = load %psv
+%at   = mod %raw 6
+%z    = load %lg
+%ids  = load %cls
+%best = reduce %z op=max
+%be   = expand %best [5]
+%less = cmplt %z %be
+%zero = expand 0 [5]
+%keep = where %less %zero %ids
+%pick = reduce %keep op=max
+%next = add %at 1
+%nv   = shrink %toks %next []
+%old  = load %nv
+%early = cmplt %at 2
+%new  = where %early %old %pick
+%ts   = store %nv %new
+%t1   = after %toks %ts
+%ps1  = store %psv %next
+%p1   = after %ps %ps1

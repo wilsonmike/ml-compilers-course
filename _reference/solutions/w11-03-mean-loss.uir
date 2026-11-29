@@ -1,0 +1,30 @@
+%lb  = buffer 8 dtype=f32 slot=0
+%hb  = buffer 8 dtype=f32 slot=1
+%L   = buffer 1 dtype=f32 slot=2
+%G   = buffer 8 dtype=f32 slot=3
+%v   = load %lb
+%x   = reshape %v [2 4]
+%hl  = load %hb
+%oh  = reshape %hl [2 4]
+%xp  = permute %x [1 0]
+%m   = reduce %xp op=max
+%md  = detach %m
+%mr  = reshape %md [2 1]
+%me  = expand %mr [2 4]
+%z   = sub %x %me
+%e   = exp %z
+%ep  = permute %e [1 0]
+%s   = reduce %ep op=add
+%ls  = log %s
+%pk  = mul %z %oh
+%pp  = permute %pk [1 0]
+%pr  = reduce %pp op=add
+%nl  = sub %ls %pr
+%tot = reduce %nl op=add
+%avg = mul %tot 0.5
+%g   = gradient %avg %v
+%lv  = shrink %L 0 []
+%s1  = store %lv %avg
+%L1  = after %L %s1
+%s2  = store %G %g
+%G1  = after %G %s2

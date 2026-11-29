@@ -1,0 +1,20 @@
+# render
+# embedding rows picked by one-hot matmul, as C
+%e  = buffer 12 [0.5 1.0 1.5 2.0 2.5 3.0 -1.0 -2.0 -3.0 9.0 8.0 7.0] dtype=f32 slot=0
+%id = buffer 3 [2 0 3] dtype=i32 slot=1
+%c  = buffer 4 [0 1 2 3] dtype=i32 slot=2
+%el = load %e
+%E  = reshape %el [4 3]
+%il = load %id
+%ir = reshape %il [3 1]
+%ie = expand %ir [3 4]
+%cl = load %c
+%cr = reshape %cl [1 4]
+%ce = expand %cr [3 4]
+%q  = cmpeq %ie %ce
+%oh = cast %q dtype=f32
+%x  = matmul %oh %E
+%xf = reshape %x [9]
+%res = buffer 9 dtype=f32 slot=9
+%rst = store %res %xf
+%res1 = after %res %rst

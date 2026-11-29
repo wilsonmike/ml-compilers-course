@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blocks, softmax and loss</title>
+<!-- seo: written by tools/build_seo.py -->
+<meta name="description" content="You have attention. This lesson adds the rest of the model: a softmax that survives large numbers, the add that keeps a deep model trainable, the feed-forward...">
+<link rel="canonical" href="https://sharpterminal.com/site/week11/03-blocks-and-loss">
+<meta property="og:site_name" content="Sharp Terminal">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Blocks, softmax and loss">
+<meta property="og:description" content="You have attention. This lesson adds the rest of the model: a softmax that survives large numbers, the add that keeps a deep model trainable, the feed-forward layer, and the one number that says how...">
+<meta property="og:url" content="https://sharpterminal.com/site/week11/03-blocks-and-loss">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- /seo -->
+<link rel="stylesheet" href="../assets/course.css?v=2d7acf080e">
+<style>
+  .sl .rows { display: flex; flex-direction: column; gap: var(--s3); max-width: 30rem; }
+  .sl .lab { font: 0.875rem var(--sans); color: var(--ink-2); margin-bottom: var(--s1); }
+  .sl .cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+  .sl .c { font: 0.875rem var(--mono); text-align: center; min-height: 2.125rem; padding: 6px 2px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); }
+  .sl .c.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+</style>
+</head>
+<body data-crumbs="Week 11|Blocks, softmax and loss" data-root="../">
+<main>
+  <p class="eyebrow">Week 11 · Lesson 3</p>
+  <h1>Blocks, softmax and loss</h1>
+  <p class="lede">You have attention. This lesson adds the rest of the model: a softmax that survives large numbers, the add that keeps a deep model trainable, the feed-forward layer, and the one number that says how wrong the model is. By the end you know why that number starts near 2.48.</p>
+
+  <div class="note">
+    <span class="label">Goal</span>
+    <p>Write the loss of the GPT and its gradient in .uir, and say what each line is for.</p>
+  </div>
+
+  <div class="note">
+    <span class="label">You'll use</span>
+    <p>Softmax and <code>relu</code> (<a href="../week6/02-sugar.html">6.2</a>). Shares and <code>detach</code> (<a href="../week6/03-autodiff.html">6.3</a>). One-hot rows and the loss <code>-log p</code> (<a href="../week6/05-data-and-mnist.html">6.5</a>). Places, tokens and logits (<a href="01-tokens-in-tokens-out.html">11.1</a>). Attention and the mask (<a href="02-attention.html">11.2</a>).</p>
+    <p class="only-python">In one exercise: lists and <code>for</code> (<a href="../learn/py-03-collections.html">P.3</a>).</p>
+    <p class="only-ocaml">In one exercise: arrays (<a href="../learn/ml-05-mutation.html">O.5</a>).</p>
+  </div>
+
+  <h2>Warm up</h2>
+  <p class="prose">Two questions from earlier lessons, from memory.</p>
+
+  <div class="quiz" data-fill="0.25">
+    <p class="q">Softmax of the four scores <code>0 0 0 0</code>. What is each probability?</p>
+    <div class="fill"><input aria-label="answer" inputmode="decimal"><button class="btn">check</button></div>
+    <p class="hint">Lesson 6.2: <code>exp</code> of each score, divided by the sum of them all.</p>
+    <div class="why"><p><code>exp 0</code> is 1, four times. 1 / 4 = 0.25. Equal scores always share equally.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q"><code>x</code> is used in two places. Walking back, one use sends it a share of 1.0 and the other sends 4.0. What is the gradient for <code>x</code>?</p>
+    <div class="opts">
+      <button data-k="a">4.0, the larger share</button>
+      <button data-k="b">2.5, the average</button>
+      <button data-k="c">5.0, the sum</button>
+      <button data-k="d">3.0, the difference</button>
+    </div>
+    <p class="hint">Lesson 6.3: nudge <code>x</code>, and both uses move.</p>
+    <div class="why"><p>5.0. Shares add. You need this again in the part on residual adds.</p></div>
+  </div>
+
+  <div class="prose">
+    <h2>When softmax breaks</h2>
+    <p>The softmax from lesson 6.2 is two steps: <code>exp</code> every score, then divide by the sum. It works for scores like 3 or -2. Guess what it does here.</p>
+  </div>
+
+  <div class="quiz" data-answer="d">
+    <p class="q">The scores are <code>1000.0 999.0</code>, in f32. The program computes <code>e = exp x</code>, the sum of <code>e</code>, then <code>fdiv e</code> by the sum. What comes out?</p>
+    <div class="opts">
+      <button data-k="a"><code>0.73 0.27</code>, the right answer</button>
+      <button data-k="b"><code>1.0 0.0</code></button>
+      <button data-k="c"><code>inf inf</code></button>
+      <button data-k="d"><code>nan nan</code></button>
+    </div>
+    <p class="hint">The largest f32 is about 3.4e38. What is <code>exp 1000</code>? Then remember what <code>fdiv</code> is made of.</p>
+    <div class="why"><p><code>nan nan</code>. Both <code>exp</code>s are <code>inf</code>, and so is their sum. <code>fdiv</code> is a multiply by <code>recip</code>, the <code>recip</code> of <code>inf</code> is 0, and <code>inf × 0</code> is nan. The test <code>softmax_naive_overflows</code> in your suite is this program.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>The right answer is ordinary: 0.73 and 0.27. Only the road to it overflows. <code>exp</code> leaves f32's range at about 88.7, and the nan then spreads: one nan probability makes the loss nan, the gradient nan, and every weight nan.</p>
+    <p>The fix uses one fact. Subtract the same number <code>c</code> from every score. Since <code>exp(x - c)</code> is <code>exp(x)</code> divided by <code>exp(c)</code>, every <code>exp</code> and their sum get smaller by the same factor, and the division cancels it. Softmax does not change.</p>
+    <p>So choose <code>c</code> to be the largest score:</p>
+    <ol>
+      <li><strong>Find the largest.</strong> Of <code>1000 999</code> it is 1000.</li>
+      <li><strong>Subtract it.</strong> The scores become <code>0 -1</code>.</li>
+      <li><strong>Exp.</strong> <code>1.0</code> and about <code>0.368</code>. Nothing can exceed 1 now, as every score is 0 or less.</li>
+      <li><strong>Divide by the sum,</strong> 1.368. The answer is <code>0.731 0.269</code>.</li>
+    </ol>
+  </div>
+
+  <div class="quiz" data-fill="0.5">
+    <p class="q">Scores <code>700 700 -700</code>. After subtracting the largest, what is the softmax of the first one?</p>
+    <div class="fill"><input aria-label="answer" inputmode="decimal"><button class="btn">check</button></div>
+    <p class="hint">The scores become <code>0 0 -1400</code>, and <code>exp(-1400)</code> is 0 in f32.</p>
+    <div class="why"><p><code>exp</code> gives <code>1 1 0</code>, the sum is 2, so it is 0.5. A tiny <code>exp</code> rounds to 0, which is harmless. A huge one becomes <code>inf</code>, which is not.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>The program puts the largest score behind a <code>detach</code>:</p>
+<pre><code>%m  = reduce %x op=max
+%md = detach %m
+%me = expand %md [4]
+%z  = sub %x %me</code></pre>
+    <p>Shifting every score changes no probability, so the gradient through the shift is zero in exact math. <code>detach</code> tells <code>gradient</code> not to work it out. The model does this in both places it uses softmax: in attention, once per row of scores, and in the loss.</p>
+  </div>
+
+  <div class="exercise" data-ex="w11-03n-softmax-rows">
+    <h3>Softmax that does not overflow</h3>
+    <p><code>%x</code> holds 2 rows of 3 scores. The starter takes a plain softmax of each row, and large scores come out as nan. Subtract each row's own largest score first, behind a <code>detach</code>, and change nothing else.</p>
+  </div>
+
+  <div class="prose">
+    <h2>An add that keeps the signal alive</h2>
+    <p>A model is built from <b>blocks</b>, one after another. A block is a group of layers that takes the rows of numbers, one row per place, and gives back rows of the same shape. Attention is one block. Large models stack dozens of them.</p>
+  </div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">Ten blocks in a row, <code>y = f(x)</code> each. In each one, nudging the input by 1 moves the output by 0.1. How far does the end move when you nudge the start by 1?</p>
+    <div class="opts">
+      <button data-k="a">1.0, as 10 blocks each add 0.1</button>
+      <button data-k="b">0.0000000001</button>
+      <button data-k="c">0.1</button>
+    </div>
+    <p class="hint">Lesson 6.3: along a path, the shares multiply.</p>
+    <div class="why"><p>0.1 multiplied by itself ten times, 1e-10. The first block's weights would get almost no gradient, so they would hardly learn.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>The fix is one <code>add</code>. A block computes a change <code>f(x)</code>, and the output is the input plus that change: <code>y = x + f(x)</code>. This is a <b>residual add</b>.</p>
+    <p>Work it out with <code>f(x) = x · x</code> and <code>x = 1 2 -3</code>, where the loss is the sum of <code>y</code>:</p>
+    <ol>
+      <li><strong>Around the block.</strong> The <code>x</code> in <code>x + f(x)</code> gets a share of 1.</li>
+      <li><strong>Through the block.</strong> <code>x · x</code> uses <code>x</code> twice, so it sends back <code>2x</code>: <code>2 4 -6</code>.</li>
+      <li><strong>Shares add.</strong> The gradient is <code>1 + 2x</code>: <code>3 5 -5</code>.</li>
+    </ol>
+    <p>The test <code>grad_residual</code> checks those three numbers. However small the share through the block is, the 1 around it is still there. With the ten blocks above, each step back now multiplies by 1.1 and not by 0.1, so the nudge arrives as 2.59.</p>
+  </div>
+
+  <div class="quiz" data-fill="9">
+    <p class="q">Same block, <code>y = x + x · x</code>, with <code>x = 4</code>. What is the gradient of <code>y</code> for <code>x</code>?</p>
+    <div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+    <p class="hint">1 around the block, <code>2x</code> through it.</p>
+    <div class="why"><p>1 + 8 = 9.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>The add helps going forward too. If a block's weights are all 0, then <code>f(x)</code> is 0 and the rows pass through untouched. A block only has to learn what to change.</p>
+
+    <h2>Feed forward: each place thinks alone</h2>
+    <p>Attention moves information between places. The second block works on each place by itself. It is called the <b>feed-forward</b> layer, and it is two matmuls with a <code>relu</code> between them, plus the residual add:</p>
+<pre><code>%zam     = matmul %x_1 %wa
+%za      = stage %zam
+%z       = relu %za
+%zbm     = matmul %z %wb
+%zb      = stage %zbm
+%xz      = add %x_1 %zb</code></pre>
+    <p>Those are the lines of <code>gpt_train.uir</code>. A row of 32 numbers becomes 64, loses its negatives, and becomes 32 again.</p>
+    <p>A tiny one, with rows of 2 and 3 in the middle:</p>
+<pre><code>wa =  1  0  1        wb =  1  0
+      0  1 -1              0  1
+                           2  2</code></pre>
+    <ol>
+      <li><strong>In.</strong> The row is <code>1 3</code>.</li>
+      <li><strong>Times wa.</strong> 1 × (1 0 1) + 3 × (0 1 -1) = <code>1 3 -2</code>.</li>
+      <li><strong>Relu.</strong> <code>1 3 0</code>.</li>
+      <li><strong>Times wb.</strong> 1 × (1 0) + 3 × (0 1) + 0 × (2 2) = <code>1 3</code>.</li>
+      <li><strong>Residual add.</strong> <code>1 3</code> + <code>1 3</code> = <code>2 6</code>.</li>
+    </ol>
+  </div>
+
+  <div class="quiz" data-fill="6">
+    <p class="q">Now the row <code>2 1</code>, with the same <code>wa</code> and <code>wb</code>. What is the first number that comes out?</p>
+    <div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+    <p class="hint">Times <code>wa</code> it is <code>2 1 1</code>. No negatives this time. Then <code>wb</code>, then add the row back.</p>
+    <div class="why"><p><code>2 1 1</code> times <code>wb</code> is <code>4 3</code>. Plus <code>2 1</code> is <code>6 4</code>.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="a">
+    <p class="q">You change the row at place 2, before the feed-forward block. Which places' output rows can change?</p>
+    <div class="opts">
+      <button data-k="a">Only place 2</button>
+      <button data-k="b">Places 2 and later</button>
+      <button data-k="c">All of them</button>
+    </div>
+    <p class="hint">A matmul <code>x @ wa</code> works out each output row from one row of <code>x</code>.</p>
+    <div class="why"><p>Only place 2. Every row goes through the same weights on its own. "Places 2 and later" is the answer for attention, because of the mask.</p></div>
+  </div>
+
+  <div class="quiz" data-fill="4096">
+    <p class="q"><code>wa</code> is <code>32×64</code> and <code>wb</code> is <code>64×32</code>. How many of the model's 9216 weights are in this block?</p>
+    <div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+    <p class="hint">32 times 64, twice.</p>
+    <div class="why"><p>2048 + 2048 = 4096. That is as many as all of attention: <code>wq</code>, <code>wk</code>, <code>wv</code> and <code>wo</code> are four times 1024.</p></div>
+  </div>
+
+  <div class="exercise" data-ex="w11-03n-block">
+    <h3>Finish the feed-forward block</h3>
+    <p><code>%x</code> is 2 places with rows of 2. The starter only multiplies by <code>wa</code> and then <code>wb</code>. Add what is missing, so that slot 3 ends up with <code>x + relu(x @ wa) @ wb</code>.</p>
+  </div>
+
+  <div class="prose">
+    <h2>How surprised is the model?</h2>
+    <p>After the blocks, places 5, 6 and 7 are multiplied by <code>wu</code>, which turns each row of 32 into 12 logits, one per token. A batch of 64 problems has 3 such places each, so the logits are a <code>[192 12]</code> grid.</p>
+    <p>Training needs one number for how wrong they are. Lesson 6.5 used <code>-log p</code>, where <code>p</code> is the probability softmax gives the right answer. This loss has a name, <b>cross-entropy</b>. Think of it as surprise: 0 if the model was sure of what happened, large if it thought it could not.</p>
+  </div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">Before training, the weights are random and the model knows nothing. There are 12 tokens. About what is the loss?</p>
+    <div class="opts">
+      <button data-k="a">0</button>
+      <button data-k="b">1 / 12, about 0.08</button>
+      <button data-k="c">log 12, about 2.48</button>
+      <button data-k="d">12</button>
+    </div>
+    <p class="hint">A model that knows nothing gives every token about the same probability.</p>
+    <div class="why"><p>Each token gets about 1/12, and <code>-log(1/12)</code> is <code>log 12</code>, about 2.48. The real first call gives 2.516. It is a little higher because random weights do not make the logits exactly equal.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>That is worth remembering, because it finds bugs. If your first loss is 9, or 0.1, the model is not knowing nothing. Something is wrong: the weights, the right tokens, or the loss itself.</p>
+    <p>The program does not take <code>log</code> of softmax. A probability can round to 0, and the <code>log</code> of 0 is <code>-inf</code>. With <code>z</code> the logits minus their largest:</p>
+    <ol>
+      <li><strong>Softmax.</strong> The right token's probability is <code>exp(z[right])</code> divided by <code>S</code>, the sum of all the <code>exp(z)</code>.</li>
+      <li><strong>Minus the log.</strong> The log of a division is a subtraction, so <code>-log p</code> is <code>log S - z[right]</code>.</li>
+    </ol>
+    <p>No division, and <code>S</code> is at least 1, because the largest logit contributes <code>exp 0</code>.</p>
+    <p>Try it on logits <code>12 0 0 0</code>. <code>z</code> is <code>0 -12 -12 -12</code> and <code>S</code> is 1.0000184, so <code>log S</code> is 0.0000184.</p>
+    <ul>
+      <li>If token 0 is right, the loss is 0.0000184 - 0. The model was sure, and it was right.</li>
+      <li>If token 1 is right, the loss is 0.0000184 + 12 = 12.0000184. It was sure, and it was wrong.</li>
+    </ul>
+  </div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">The logits are <code>0 0 0 0</code> and token 3 is right. What is <code>log S - z[3]</code>?</p>
+    <div class="opts">
+      <button data-k="a">0</button>
+      <button data-k="b">log 4, about 1.386</button>
+      <button data-k="c">4</button>
+    </div>
+    <p class="hint"><code>S</code> is the sum of four <code>exp 0</code>.</p>
+    <div class="why"><p><code>S</code> is 4 and <code>z[3]</code> is 0, so it is <code>log 4</code>. With 12 equal logits it is <code>log 12</code>, which is where 2.48 comes from.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>The last line averages. The batch has 192 losses, one per predicted place, and <code>gradient</code> needs one number. So the program adds them and multiplies by 1/192:</p>
+<pre><code>%lkp     = permute %lx [1 0]
+%lk      = reduce %lkp op=add pop=1
+%nl      = sub %ll %lk
+%lt      = reduce %nl op=add
+%lv      = mul %lt 0.0052083334885537624</code></pre>
+    <p><code>%lx</code> is <code>z</code> times the one-hot rows of the right tokens, so <code>%lk</code> is <code>z[right]</code> for each place. <code>%ll</code> is <code>log S</code> for each place.</p>
+  </div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">You skip the average and write <code>gradient %nl %flat</code>, where <code>%nl</code> has shape <code>[192]</code>. What happens?</p>
+    <div class="opts">
+      <button data-k="a">It gives 192 gradients</button>
+      <button data-k="b">It adds the 192 losses for you</button>
+      <button data-k="c">The program is rejected</button>
+    </div>
+    <p class="hint">Lesson 6.3: what is <code>gradient</code>'s first operand allowed to be?</p>
+    <div class="why"><p>Rejected. The loss has to be a single number. The test <code>rejected_loss_per_example</code> checks it.</p></div>
+  </div>
+
+  <div class="prose">
+    <h2>Softmax minus one-hot</h2>
+    <p>Now walk one step back from the loss. Which way should each logit move?</p>
+  </div>
+
+  <div class="quiz" data-answer="a">
+    <p class="q">Four logits, token 2 is right. Which of the four gradients are negative, meaning that raising that logit lowers the loss?</p>
+    <div class="opts">
+      <button data-k="a">Only token 2's</button>
+      <button data-k="b">Only the largest logit's</button>
+      <button data-k="c">All except token 2's</button>
+    </div>
+    <p class="hint">Raising one logit raises its own probability and lowers all the others'.</p>
+    <div class="why"><p>Only token 2's. Raising any other logit takes probability away from the right token.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>The gradient has a short form, for logit <code>i</code>:</p>
+    <p><strong>gradient[i] = softmax[i] - onehot[i]</strong></p>
+    <p>It is what the model said, minus what it should have said. The right token gets its probability minus 1, and every other token gets its probability. Step through one row of four logits, with token 2 right. Before the last frame, guess what the loss falls to.</p>
+  </div>
+
+  <div class="fig sl" id="row" data-title="One row of logits, its loss and its gradient"></div>
+
+  <div class="quiz" data-fill="-0.75">
+    <p class="q">The logits are <code>0 0 0 0</code> and token 1 is right. What is the gradient of logit 1?</p>
+    <div class="fill"><input aria-label="answer"><button class="btn">check</button></div>
+    <p class="hint">Its probability, minus 1.</p>
+    <div class="why"><p>0.25 - 1 = -0.75. The other three get 0.25 each, and the four add up to 0. They always do: the probabilities add up to 1, and so does the one-hot row.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">The model is already sure: the right token has probability 0.9999. How large is the gradient of its logits?</p>
+    <div class="opts">
+      <button data-k="a">Large, since the model is confident</button>
+      <button data-k="b">Nearly 0</button>
+      <button data-k="c">Exactly 1</button>
+    </div>
+    <p class="hint">0.9999 minus 1.</p>
+    <div class="why"><p>-0.0001 for the right token. A place the model already gets right hardly pulls on the weights. The mistakes do the teaching.</p></div>
+  </div>
+
+  <details class="toggle">
+    <summary>Where the short form comes from, for when you want to derive it</summary>
+    <div class="prose">
+      <p>The loss is <code>log S - z[right]</code>, where the shift by the largest logit is detached, so nudging logit <code>i</code> nudges <code>z[i]</code> by the same amount.</p>
+      <ol>
+        <li><strong>The second part.</strong> <code>-z[right]</code> sends -1 to the right token and 0 to the rest. That is minus the one-hot row.</li>
+        <li><strong>The first part.</strong> The <code>log</code> rule sends <code>1 / S</code> to the sum, the sum passes it to every <code>exp(z[i])</code>, and the <code>exp</code> rule multiplies by <code>exp(z[i])</code>. That makes <code>exp(z[i]) / S</code>, which is softmax.</li>
+        <li><strong>Shares add.</strong> Softmax minus one-hot.</li>
+      </ol>
+      <p>You never write this in the program. <code>gradient</code> walks exactly these steps, and the test <code>grad_loss_logits</code> checks the result against the numbers in the figure. With the average over 192 places, each place's gradient is divided by 192.</p>
+    </div>
+  </details>
+
+  <div class="exercise" data-ex="w11-03-loss-grad" data-ex-py="w11-03-loss-grad-py">
+    <h3>The gradient of the loss</h3>
+    <p>Write <code>loss_grad z right</code>. <code>z</code> is an array of logits for one place and <code>right</code> is the number of the right token. Return a new array with the gradient of the loss for each logit: softmax of <code>z</code>, minus 1 at <code>right</code>. Subtract the largest logit first, so a logit of 1000 does not overflow. Answers are compared to four decimals.</p>
+  </div>
+
+  <div class="exercise" data-ex="w11-03-mean-loss">
+    <h3>The mean loss and its gradient</h3>
+    <p>Now in .uir, from the start. <code>%x</code> is 2 places with 4 logits each and <code>%oh</code> holds their one-hot rows. Store the mean loss in slot 2 and its gradient for the 8 logits in slot 3. Follow this recipe, so the bits match:</p>
+    <ol>
+      <li><code>z</code> is <code>x</code> minus each row's largest, detached.</li>
+      <li>A row's loss is <code>log</code> of the sum of <code>exp z</code>, minus the sum of <code>z</code> times the one-hot row.</li>
+      <li>Add the two losses and multiply by 0.5.</li>
+      <li>The gradient is with respect to <code>%v</code>.</li>
+    </ol>
+  </div>
+
+  <div class="prose">
+    <h2>What you can do now</h2>
+    <ul>
+      <li>Say why softmax subtracts the largest score, and why that changes nothing.</li>
+      <li>Write a residual add and say what it does to the gradient.</li>
+      <li>Read the feed-forward lines of the GPT.</li>
+      <li>Write cross-entropy as <code>log S - z[right]</code>, and say what the first loss should be.</li>
+      <li>Give the gradient of the loss for the logits without any program.</li>
+    </ul>
+    <p>Next, lesson 11.4 runs this loss 400 times and watches the model learn to add.</p>
+  </div>
+
+  <h2>Check yourself</h2>
+  <p class="score"></p>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">The rows going into <code>wu</code> are <code>[192 32]</code> and <code>wu</code> is <code>[32 12]</code>. What shape are the logits?</p>
+    <div class="opts">
+      <button data-k="a"><code>[32 32]</code></button>
+      <button data-k="b"><code>[12 192]</code></button>
+      <button data-k="c"><code>[192 12]</code></button>
+      <button data-k="d"><code>[192 32 12]</code></button>
+    </div>
+    <p class="hint">Lesson 6.2: an <code>M×K</code> matrix times a <code>K×N</code> matrix.</p>
+    <div class="why"><p><code>[192 12]</code>: one row per predicted place, one logit per token.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">To get each row's largest logit, the program does <code>permute</code> to <code>[1 0]</code> and then <code>reduce op=max</code>. Why the <code>permute</code>?</p>
+    <div class="opts">
+      <button data-k="a">To make the memory contiguous</button>
+      <button data-k="b">Because <code>reduce</code> folds the first axis, and the tokens are the last one</button>
+      <button data-k="c">Because <code>max</code> needs i32</button>
+    </div>
+    <p class="hint">Lesson 5.2 and lesson 6.5: which axis does <code>reduce</code> pop?</p>
+    <div class="why"><p><code>reduce</code> pops leading axes. Without the <code>permute</code> it would give the largest logit of each token over the places, 12 numbers and not 192.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="a">
+    <p class="q">A mean loss of 0.0 over a batch would mean what?</p>
+    <div class="opts">
+      <button data-k="a">Every right token had probability 1, to within f32's rounding</button>
+      <button data-k="b">Half of the answers were right</button>
+      <button data-k="c">The weights are all 0</button>
+    </div>
+    <p class="hint">Each loss is <code>-log p</code>, which is never negative.</p>
+    <div class="why"><p>No loss is below 0, so an average of 0 needs every one of them to be 0. With all weights 0 the logits are equal and the loss is <code>log 12</code>.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">Two logits tie for the largest, and the program subtracts <code>detach</code> of <code>reduce op=max</code>. Lesson 6.4 said ties split the max's gradient. How much does each tied logit get through the max here?</p>
+    <div class="opts">
+      <button data-k="a">Half each</button>
+      <button data-k="b">1 each</button>
+      <button data-k="c">Nothing</button>
+    </div>
+    <p class="hint">What does <code>detach</code> pass back?</p>
+    <div class="why"><p>Nothing. <code>detach</code> stops the walk before it reaches the max, so its tie rule never runs.</p></div>
+  </div>
+
+  <nav class="pager"></nav>
+</main>
+<script src="../assets/course.js?v=3ff7505e97"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const { h } = CC;
+  const right = 2, logits = [1, 2, 3, 4];
+  const top = Math.max(...logits);
+  const z = logits.map(v => v - top), e = z.map(Math.exp), S = e.reduce((a, b) => a + b, 0), p = e.map(v => v / S);
+  const g = p.map((v, i) => v - (i === right ? 1 : 0));
+  const after = logits.map((v, i) => v - g[i]);
+  const lossOf = x => { const m = Math.max(...x), k = x.map(v => Math.exp(v - m)); return Math.log(k.reduce((a, b) => a + b, 0)) - (x[right] - m); };
+  const f = v => v.toFixed(3);
+  const R = {
+    x: ['logits', logits.map(String)],
+    z: ['logits minus the largest, z', z.map(String)],
+    e: ['exp z', e.map(f)],
+    p: ['softmax: exp z divided by S = ' + f(S), p.map(f)],
+    o: ['one-hot of the right token', logits.map((_, i) => (i === right ? '1' : '0'))],
+    g: ['gradient: softmax minus one-hot', g.map(f)],
+    n: ['logits after a step with learning rate 1', after.map(f)],
+  };
+  const steps = [
+    { show: ['x'], caption: 'Four logits. Token 2 is the right one, and the model prefers token 3.' },
+    { show: ['x', 'z'], caption: 'The largest logit is 4. After subtracting it, nothing is above 0.' },
+    { show: ['x', 'z', 'e'], caption: `<b>Exp.</b> Every entry is at most 1. The sum S is ${f(S)}.` },
+    { show: ['x', 'z', 'e', 'p'], caption: `<b>Softmax.</b> The right token gets ${f(p[right])}. The loss is log S - z[2] = ${f(Math.log(S))} + 1 = ${f(lossOf(logits))}, which is -log ${f(p[right])}.` },
+    { show: ['x', 'p', 'o', 'g'], caption: `<b>Gradient.</b> Only token 2 is negative: ${f(p[right])} - 1 = ${f(g[right])}. The four add up to 0.` },
+    { show: ['x', 'g', 'n'], caption: `<b>Step.</b> Each logit minus its gradient. Token 2 rises and the others fall, token 3 the most. The loss falls from ${f(lossOf(logits))} to ${f(lossOf(after))}.` },
+  ];
+  CC.stepper(document.getElementById('row'), steps, (s, body) => body.append(h('div', { class: 'rows' }, s.show.map((k, i) =>
+    h('div', {}, [h('div', { class: 'lab', text: R[k][0] }), h('div', { class: 'cells' }, R[k][1].map((v, j) => h('div', { class: 'c' + (j === right && i === s.show.length - 1 ? ' on' : ''), text: v })))])))));
+});
+</script>
+</body>
+</html>

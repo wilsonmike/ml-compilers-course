@@ -20,7 +20,7 @@ ORACLE = [sys.executable, os.path.join(ROOT, '_reference', 'uirc.py')]
 TIMEOUT = 10
 
 def headers(text):
-  h = dict(re.findall(r"^#\s*(simplify|time|max_bytes|speed):\s*(.+?)\s*$", text, re.M))
+  h = dict(re.findall(r"^#\s*(simplify|time|max_bytes|speed|steps):\s*(.+?)\s*$", text, re.M))
   if 'simplify' in h: h['max_ops'] = int(re.search(r"max_ops=(\d+)", h['simplify']).group(1))
   if re.search(r"^#\s*render\s*$", text, re.M): h['render'] = True
   if re.search(r"^#\s*cuda\s*$", text, re.M): h['cuda'] = True       # week 8: render-cuda, checked on a GPU or the emulator
@@ -155,6 +155,12 @@ def grade_simplify(cmd, text, max_ops):
 # ---- render grading (week 2): compile your C with a harness, run it, compare the buffers ----
 
 CC = next((shutil.which(c) for c in ('clang', 'gcc') if shutil.which(c)), None)
+def stack_flags():
+  if os.name != 'nt' or not CC: return []
+  try: m = subprocess.run([CC, '-dumpmachine'], capture_output=True, text=True, timeout=10).stdout
+  except (OSError, subprocess.TimeoutExpired): return []
+  return ['-Wl,/STACK:67108864'] if 'msvc' in m else ['-Wl,--stack,67108864']
+STACK = stack_flags()
 CFLAGS = ['-std=c11', '-O2', '-ffp-contract=off', '-fsanitize=undefined', '-fsanitize-trap=undefined']
 CT = {'f32': 'float', 'i32': 'int32_t', 'bool': 'bool', 'i8': 'int8_t'}
 
@@ -180,7 +186,7 @@ void uir_parallel_for(int32_t n, void (*body)(int32_t, void *), void *ctx) {
 }
 """
 
-def harness(names, timed=False):
+def harness(names, timed=False, steps=1):
   outs = O.final_versions(names)
   bufs = {u.arg[1]: u for u in O.all_nodes(names) if u.op == 'buffer'}
   lines = ['#include <stdio.h>', '#include <stdint.h>', '#include <stdbool.h>', '#include <string.h>',
@@ -200,6 +206,7 @@ def harness(names, timed=False):
     lines.append('  struct timespec t0_, t1_; clock_gettime(CLOCK_MONOTONIC, &t0_);')
     lines.append(call_k)
     lines.append('  clock_gettime(CLOCK_MONOTONIC, &t1_); fprintf(stderr, "kernel %.9f\\n", (t1_.tv_sec - t0_.tv_sec) + (t1_.tv_nsec - t0_.tv_nsec) * 1e-9);')
+  elif steps > 1: lines.append(f'  for (int s_ = 0; s_ < {steps}; s_++) {{{call_k} }}')
   else: lines.append(call_k)
   for k, b in bufs.items():
     if isinstance(b.arg[3], O.Blob) and outs[k] is b: continue          # an input file nothing stores to
@@ -207,10 +214,22 @@ def harness(names, timed=False):
     else: lines.append(f"  for (int i = 0; i < {b.arg[2]}; i++) printf(\"{k} %d\\n\", (int)b{k}[i]);")
   return '\n'.join(lines + ['  return 0;', '}']) + '\n'
 
+def stepped(text, base, steps):
+  for s in range(steps):
+    names = O.parse(text, base)[0]
+    fb, bufs, outs = O.final_buffers(names), {u.arg[1]: u for u in O.all_nodes(names) if u.op == 'buffer'}, O.final_versions(names)
+    if s == steps - 1: return fb
+    def refill(m):
+      k = int(re.search(r'\bslot=(\d+)', m.group(3)).group(1))
+      if k not in outs or outs[k] is bufs[k]: return m.group(0)
+      return m.group(1) + ' [' + ' '.join(str(x).lower() if isinstance(x, bool) else repr(x) for x in fb[k][1]) + ']' + re.sub(r'\s(?:url|sha256)=\S+', '', m.group(3))
+    text = re.sub(r'(%\w+\s*=\s*buffer\s+\d+)(\s*\[[^\]]*\])?((?:\s+\w+=\S+)+)', refill, '\n'.join(l.split('#')[0] for l in text.split('\n')))
+
 def grade_render(cmd, text, base=None, h=None):
   if not CC: return "no C compiler found (clang or gcc) to build your rendered C"
   h = h or {}
   limit = float(h.get('time', TIMEOUT))
+  if not re.fullmatch(r'0*[1-9][0-9]*', h.get('steps', '1')): return "# steps: needs a whole number, at least 1"
   rc, out, err = call(cmd, 'render', text, base, limit)
   if rc != 0: return f"render exited {rc}\n    stderr: {err.strip()[:300]}"
   names = O.parse(text, base)[0]
@@ -222,12 +241,13 @@ def grade_render(cmd, text, base=None, h=None):
     return ("render may only use for loops" if looped else "render must produce loopless C (found for/while/do/goto)") + "\n    output:\n" + indent(out)
   outs = O.final_versions(names)
   skip = {k for k, v in outs.items() if v.op == 'buffer' and isinstance(v.arg[3], O.Blob)}   # unchanged input files
-  want = {} if 'check' in h else {k: v for k, v in O.final_buffers(names).items() if k not in skip}
+  steps = int(h.get('steps', 1))
+  want = {} if 'check' in h else {k: v for k, v in stepped(text, base, steps).items() if k not in skip}
   with tempfile.TemporaryDirectory() as d:
     k, hp, exe = os.path.join(d, 'kernel.c'), os.path.join(d, 'harness.c'), os.path.join(d, 'a.exe' if os.name == 'nt' else 'a.out')
-    open(k, 'w', encoding='utf-8').write(out); open(hp, 'w', encoding='utf-8').write(harness(names) + (PARALLEL_FOR if 'uir_parallel_for' in out else ''))
+    open(k, 'w', encoding='utf-8').write(out); open(hp, 'w', encoding='utf-8').write(harness(names, steps=steps) + (PARALLEL_FOR if 'uir_parallel_for' in out else ''))
     flags = CFLAGS if 'clang' in os.path.basename(CC) else CFLAGS[:-1] + ['-fsanitize-undefined-trap-on-error']
-    c = subprocess.run([CC, *flags, k, hp, '-o', exe, '-lm'] + (['-lpthread'] if 'uir_parallel_for' in out else []), capture_output=True, timeout=max(60, limit))
+    c = subprocess.run([CC, *flags, k, hp, '-o', exe, '-lm', *STACK] + (['-lpthread'] if 'uir_parallel_for' in out else []), capture_output=True, timeout=max(60, limit))
     if c.returncode != 0: return "your C doesn't compile:\n" + indent(c.stderr.decode('utf-8', 'replace').replace(d + os.sep, ''))
     try: r = subprocess.run([exe], capture_output=True, timeout=limit)
     except subprocess.TimeoutExpired:
@@ -262,7 +282,7 @@ def build_timed(d, tag, c_src, names):
   k, hp, exe = os.path.join(d, f'{tag}.c'), os.path.join(d, f'{tag}_h.c'), os.path.join(d, tag + ('.exe' if os.name == 'nt' else ''))
   open(k, 'w', encoding='utf-8').write(c_src)
   open(hp, 'w', encoding='utf-8').write(harness(names, timed=True) + (PARALLEL_FOR if 'uir_parallel_for' in c_src else ''))
-  c = subprocess.run([CC, '-std=c11', '-O2', '-ffp-contract=off', f'-DUIR_THREADS={THREADS}', k, hp, '-o', exe, '-lm', '-lpthread'], capture_output=True, timeout=120)
+  c = subprocess.run([CC, '-std=c11', '-O2', '-ffp-contract=off', f'-DUIR_THREADS={THREADS}', k, hp, '-o', exe, '-lm', '-lpthread', *STACK], capture_output=True, timeout=120)
   return exe if c.returncode == 0 else ("doesn't compile:\n" + indent(c.stderr.decode('utf-8', 'replace').replace(d + os.sep, '')))
 
 def grade_speed(out, names, speed, limit):

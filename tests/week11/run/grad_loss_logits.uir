@@ -1,0 +1,15 @@
+# the gradient of the loss is softmax minus one-hot: negative only at the right token
+%b  = buffer 4 [1.0 2.0 3.0 4.0] dtype=f32 slot=0
+%x  = load %b
+%m  = reduce %x op=max
+%md = detach %m
+%me = expand %md [4]
+%z  = sub %x %me
+%e  = exp %z
+%s  = reduce %e op=add
+%ls = log %s
+%pk = index %z 2
+%L  = sub %ls %pk
+%g  = gradient %L %x
+%want = stack 0.032058604 0.087144315 -0.7631172 0.6439142
+%t = assert %g %want

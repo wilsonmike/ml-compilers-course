@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your final project</title>
+<!-- seo: written by tools/build_seo.py -->
+<meta name="description" content="You have a compiler that trains a GPT. Now make it do one thing it can&#x27;t do yet. You pick the thing, you decide what counts as done before you start, and you...">
+<link rel="canonical" href="https://sharpterminal.com/site/resources/final-project">
+<meta property="og:site_name" content="Sharp Terminal">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Your final project">
+<meta property="og:description" content="You have a compiler that trains a GPT. Now make it do one thing it can&#x27;t do yet. You pick the thing, you decide what counts as done before you start, and you measure it. There is no deadline and...">
+<meta property="og:url" content="https://sharpterminal.com/site/resources/final-project">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- /seo -->
+<link rel="stylesheet" href="../assets/course.css?v=2d7acf080e">
+</head>
+<body data-crumbs="Final project|Your final project" data-root="../">
+<main>
+<p class="eyebrow">Final project</p>
+<h1>Your final project</h1>
+<p class="lede">You have a compiler that trains a GPT. Now make it do one thing it can't do yet. You pick the thing, you decide what counts as done before you start, and you measure it. There is no deadline and nobody grades it. Size it for a few weeks of evenings.</p>
+
+<div class="note">
+<span class="label">Goal</span>
+<p>One working idea, one number that proves it, and a write-up that a stranger could follow.</p>
+</div>
+
+<div class="note">
+<span class="label">You'll use</span>
+<p>Your compiler, at least to the end of the weeks your idea builds on. Most ideas need week 11. Idea 8 needs only week 7. None of them needs a GPU, though idea 9 is more fun with one.</p>
+</div>
+
+<div class="prose">
+<h2>The shape of a good project</h2>
+<p>Every idea below is one of five kinds.</p>
+<ul>
+<li><strong>Implement a paper.</strong> Take one idea from one paper and make it run. Not the whole paper.</li>
+<li><strong>Port to unusual hardware.</strong> Make the C your compiler prints run somewhere it never ran, or print a new language.</li>
+<li><strong>Make a real model faster.</strong> Same bits, less time. The GPT and MNIST are real enough.</li>
+<li><strong>Add an op or an optimization pass.</strong> Something in the compiler changes, and the model doesn't.</li>
+<li><strong>Train a bigger model.</strong> Two layers, longer sums, another task.</li>
+</ul>
+<p>A project is the right size when three things are true.</p>
+<ol>
+<li><strong>You can name the finish line as a number.</strong> "990 of 1000 held-out sums right" is one. "Better" is not.</li>
+<li><strong>You can do the smallest version in a weekend.</strong> If not, it has two projects in it.</li>
+<li><strong>It's still worth having if the number comes out bad.</strong> "Two layers didn't help" is a result, when you can show why.</li>
+</ol>
+<p>Here is a quick test. Write the sentence "I'll know it works when <em>this command</em> prints <em>this</em>". If you can't fill it in, keep shrinking.</p>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">Which of these is sized right for a few weeks?</p>
+<div class="opts">
+<button data-k="a">A GPU backend that beats the best GEMM library</button>
+<button data-k="b">Store the GPT's weights as i8 and keep at least 990 of 1000 held-out sums</button>
+<button data-k="c">A compiler for any PyTorch model</button>
+<button data-k="d">Make my compiler better</button>
+</div>
+<p class="hint">Which one names a command and a number, and has a first version you can finish in a weekend?</p>
+<div class="why"><p>The i8 idea names the number and the program that checks it. The first and third have no small version. The last has no finish line.</p></div>
+</div>
+
+<div class="prose">
+<h2>Ten ideas</h2>
+<p>Take one as it is, or steal its finish line for an idea of your own. "Builds on" says which weeks you should have passed.</p>
+
+<h3>1. Make training twice as fast</h3>
+<p>The reference compiler's kernel for <code>gpt_train</code> takes around 40 ms a call on one desktop, and uses one thread. Nothing says yours must. Tiles, upcast and threads are how it goes faster.</p>
+<ul>
+<li><strong>First step:</strong> run <code>python tools/bench.py --compiler YOURS tests/week11/render/gpt_train.uir --runs 10</code>, and find the loop that takes the most time.</li>
+<li><strong>Finish line:</strong> a copy of the training program that starts with <code># speed: 2</code> passes. The grader then builds the reference's kernel and yours on your machine, checks that they leave the same bits after one call, and fails yours if it takes more than half the reference's time. Run it on your compiler, as "tests of your own" says below. <code>--check-tests</code> can't agree with it, since that races the reference against itself. All 48 week 11 tests must pass too.</li>
+<li><strong>Builds on:</strong> weeks 7 and 11.</li>
+</ul>
+
+<h3>2. Longer sums</h3>
+<p>Three-digit numbers, or four. A problem gets longer, the model sees more places, and it has to carry further.</p>
+<ul>
+<li><strong>First step:</strong> copy <code>tools/gpt.py</code> to a folder of your own, change <code>problem</code>, <code>problems</code>, <code>T</code> and the places where 3, 5, 8 and 9 are written in, and print the new program.</li>
+<li><strong>Finish line:</strong> the new problems' held-out set, at a score you wrote down beforehand. Say how big the set is. There are a million three-digit problems, so most of them are never trained on, and the set is a fair test of whether the model learned to add.</li>
+<li><strong>Builds on:</strong> week 11.</li>
+</ul>
+
+<h3>3. A two-layer GPT</h3>
+<p>One layer is enough for two digits. Make the task harder first (idea 2, or fewer training problems), or a second layer has nothing to show.</p>
+<ul>
+<li><strong>First step:</strong> in your copy of <code>gpt.py</code>, name a second set of layers and run attention and feed forward twice in <code>forward</code>. Check that the program still runs and that the loss at the first call is near 2.48.</li>
+<li><strong>Finish line:</strong> one layer and two layers with the same task and the same number of calls, each run with three different starting weights. The seed in <code>start_weights</code> gives you different weights. Report all six scores.</li>
+<li><strong>Builds on:</strong> week 11.</li>
+</ul>
+
+<h3>4. Weights in i8</h3>
+<p>A trained model has 9216 weights of 4 bytes. Store each as 1 byte, with one scale per matrix, and turn them back into f32 when they are used.</p>
+<ul>
+<li><strong>First step:</strong> a script that reads <code>gpt-trained.f32</code>, divides each matrix by its largest weight times 1/127, rounds, and multiplies back. Write the result as a new f32 file.</li>
+<li><strong>Finish line:</strong> <code>gpt_answer</code> with your file must still reach 990. We tried this step and it gave 1000 of 1000, so the real challenge is to load <code>i8</code> in the program itself and use less memory, and then to go to 4 bits and 2 bits and find where it breaks.</li>
+<li><strong>Builds on:</strong> weeks 9 and 11.</li>
+</ul>
+
+<h3>5. A paper, small: rotary positions</h3>
+<p><a href="https://arxiv.org/abs/2104.09864">RoPE</a> has no table of positions. It turns pairs of numbers in each query and key by an angle that depends on the place. Most large models today use it.</p>
+<ul>
+<li><strong>First step:</strong> write the rotation on one query by hand as a run test with numbers you computed in a calculator.</li>
+<li><strong>Finish line:</strong> <code>pos</code> gone, and the same 400 calls reach 60 of 64, or the write-up says what they reach and why. If it works, keep going: sums of a length it never trained on.</li>
+<li><strong>Builds on:</strong> weeks 5, 6 and 11.</li>
+</ul>
+
+<h3>6. A paper, small: a different optimizer</h3>
+<p>Adam is three lines of arithmetic per weight. <a href="https://kellerjordan.github.io/posts/muon/">Muon</a> is a handful of matmuls per matrix, so it exercises your GEMM on every call.</p>
+<ul>
+<li><strong>First step:</strong> replace the Adam lines by plain SGD with a fixed learning rate, find the best rate, and write down its score at 400 calls. That is your baseline.</li>
+<li><strong>Finish line:</strong> one table with three rows (SGD, Adam, yours), each with the calls it needs to reach 60 of 64 and the time it takes per call from <code>bench.py</code>. Give all three the same tuning effort.</li>
+<li><strong>Builds on:</strong> weeks 6 and 11.</li>
+</ul>
+
+<h3>7. A memory planner</h3>
+<p>The reference's C for <code>gpt_train</code> declares 92 arrays for a total of 2,017,504 bytes. Many are finished with before the next one starts, and could share the same memory.</p>
+<ul>
+<li><strong>First step:</strong> a script that adds up the array sizes in your own C. Print the number for every week 11 program.</li>
+<li><strong>Finish line:</strong> half of your own first number on <code>gpt_train</code>, with all 48 tests still passing. Shared memory that isn't cleared between uses is the bug to expect, and <code>r_steps_alloc_fresh</code> checks for it.</li>
+<li><strong>Builds on:</strong> weeks 4 and 7.</li>
+</ul>
+
+<h3>8. A tile size that chooses itself</h3>
+<p>Your week 7 schedules have tile sizes that you picked by hand. Write the part that picks them: try some, time each, keep the best.</p>
+<ul>
+<li><strong>First step:</strong> one program with one tile size as a number in the file, and a script that rewrites that number and runs <code>bench.py</code>.</li>
+<li><strong>Finish line:</strong> a table of sizes and GFLOP/s for a GEMM of 256, 512 and 768, and the size your tool chose. It passes when the choice is within 10% of the best in your table on all three. State the machine.</li>
+<li><strong>Builds on:</strong> week 7.</li>
+</ul>
+
+<h3>9. Attention on a GPU</h3>
+<p>Your GPT has no kernel-form program yet, so <code>render-cuda</code> refuses it. Write the attention part by hand in kernel form.</p>
+<ul>
+<li><strong>First step:</strong> a batched matmul in kernel form, small enough for the emulator, with a <code># cuda</code> header. Grow it into softmax, then into attention with a mask.</li>
+<li><strong>Finish line:</strong> a <code># cuda</code> test that passes in the emulator, with the same bits as the plain program. If you have a GPU, rent one, or use a notebook (<a href="../week8/05-getting-a-gpu.html">lesson 8.5</a>), also time it.</li>
+<li><strong>Builds on:</strong> weeks 8, 9 and 11.</li>
+</ul>
+
+<h3>10. Somewhere it never ran</h3>
+<p>A browser tab through <a href="https://emscripten.org/">Emscripten</a>, a Raspberry Pi, an ESP32, an old phone, a WebGPU shader you print yourself. The GPT that decodes is small: the reference's C is about 27 KB.</p>
+<ul>
+<li><strong>First step:</strong> take the C from <code>python _reference/uirc.py --week=11 render</code> on a counter test and compile that one on the device. The kernel takes pointers, so write a small <code>main</code> that fills the buffers and calls it. Then do your own compiler's. A weight array in the source is easier than a file there.</li>
+<li><strong>Finish line:</strong> a run of <code>gpt_decode_47_85</code> on the device that leaves <code>2 3 1</code> as the digits it wrote, and every buffer the same, bit for bit, as your computer's. Say if it isn't and why. A different <code>f32</code> divide is a real answer.</li>
+<li><strong>Builds on:</strong> weeks 2, 8 and 11.</li>
+</ul>
+
+<h2>The four steps</h2>
+<ol>
+<li><strong>Propose.</strong> One page, the template below. It takes an evening. Keep it, because you'll compare the result against it.</li>
+<li><strong>Build the smallest version.</strong> The least that touches every part: one op, one call, one test. It may be slow and wrong in the large cases. Get it running end to end before you improve any part.</li>
+<li><strong>Measure.</strong> Take the baseline before you change anything, then the new number, the same way and on the same machine. Check correctness as well as speed.</li>
+<li><strong>Write it up.</strong> One page, with the number, how you got it, and one thing that surprised you. The recipe is further down.</li>
+</ol>
+<p>Stop when the finish line is crossed, even if you can think of more. Write the "more" down as one line for later. If the smallest version takes over two weeks, cut it and say what you cut.</p>
+
+<h2>A one-page proposal</h2>
+<p>Copy this into a file called <code>PROPOSAL.md</code> in your own compiler's repo.</p>
+<pre><code>Title:
+One sentence: I want to ... so that ...
+Kind: paper, hardware, faster, op or pass, bigger model
+Builds on: weeks ...
+
+I'll know it works when this command prints this:
+  command:
+  must print:
+
+Baseline, measured before I change anything:
+  machine:
+  command:
+  number:
+
+Smallest version (this weekend):
+Next version, only if the first one works:
+Not doing:
+
+What I expect to go wrong:
+Papers or code I will read:</code></pre>
+<p>"Not doing" is the line that saves you. "What I expect to go wrong" is the line that makes the write-up interesting.</p>
+
+<h2>Tests of your own</h2>
+<p>A project without tests is a demo. Write them the way you did in each lab.</p>
+<ul>
+<li><strong>The file name says the outcome.</strong> <code>mismatch_</code>, <code>rejected_</code> or <code>overbudget_</code> in front, MATCH when there is none.</li>
+<li><strong>Header lines say how it's graded.</strong> <code># render</code> compares every buffer bit for bit. <code># steps: 3</code> calls the kernel three times. <code># render check: slot 2 &gt;= 990</code> wants a number at least that large in slot 2, element 0. <code># time:</code> and <code># max_bytes:</code> raise the limits.</li>
+<li><strong>The oracle checks them.</strong> Programs that run in the language of week 11 can be checked against the reference, before your compiler has to pass them:</li>
+</ul>
+<pre><code>python tools/test.py --check-tests &lt;your compiler repo&gt;/tests/project --week 11</code></pre>
+<p>Here is a whole one. It fits <code>y = 3x</code> with one weight, and slot 2 is 2.808 after three calls. A weight that doesn't carry over gives 1.8.</p>
+<pre><code># render
+# steps: 3
+%xb = buffer 4 [1.0 2.0 3.0 4.0] dtype=f32 slot=0
+%yb = buffer 4 [3.0 6.0 9.0 12.0] dtype=f32 slot=1
+%wb = buffer 1 [0.0] dtype=f32 slot=2
+%x  = load %xb
+%y  = load %yb
+%wv = shrink %wb 0 []
+%w  = load %wv
+%we = expand %w [4]
+%p  = mul %x %we
+%d  = sub %p %y
+%q  = mul %d %d
+%L  = reduce %q op=add
+%g  = gradient %L %w
+%u  = mul %g 0.01
+%n  = sub %w %u
+%s  = store %wv %n
+%w1 = after %wb %s</code></pre>
+<p>Then run them on your compiler. Copy them into the course's <code>tests/week11/</code> folder in your clone, with names that contain <code>my_</code>, and pass that as a filter. Programs that read files need the <code>data</code> folder beside them.</p>
+<pre><code>python tools/test.py --compiler YOURS --week 11 -k my_</code></pre>
+<p>When you add an op, the oracle doesn't know it, so it can't check your tests. Write each one twice instead: once with the new op, and once with ops the oracle has. Both must leave the same buffers on your compiler, and the oracle checks the second.</p>
+<p>If your project needs a training program of its own, copy <code>tools/gpt.py</code> into a <code>project</code> folder in your clone and change the <code>DATA</code> line to <code>os.path.join(ROOT, 'project', 'data')</code>. Then:</p>
+<pre><code>python project/gpt.py data
+python project/gpt.py train --steps 400 &gt; project/train.uir</code></pre>
+<p>In Windows PowerShell 5, end the last line with <code>| Out-File -Encoding ascii project/train.uir</code> in place of the arrow. The program has no headers, so put your own on top: <code># render check: slot 7 &gt;= 60</code>, <code># steps: 400</code>, <code># time: 300</code> and <code># max_bytes: 400000</code>. Slot 7 is where <code>gpt.py</code> counts the batch's right sums.</p>
+<p>To score the result on held-out sums you need the trained weights, and the grader throws them away. Write a short C <code>main</code> that fills the buffers, calls your kernel 400 times and writes the weight buffer to <code>project/data/gpt-trained.f32</code>. Then <code>python project/gpt.py answer</code> prints the program that uses them.</p>
+</div>
+
+<div class="prose">
+<h2>Measure honestly</h2>
+<p>The result has to mean what it says. Seven habits.</p>
+<ol>
+<li><strong>Take the baseline first.</strong> After a week of work you will remember it as slower than it was.</li>
+<li><strong>Same machine, same flags, same input.</strong> <code>bench.py</code> builds with <code>-O2</code> and no sanitizers, and reports the best of the runs you ask for. Use <code>--runs 10</code>, and close other programs.</li>
+<li><strong>Know what <code>bench.py</code> measures.</strong> It times one call, from the starting buffers, and it does not check the answer. A kernel that returns at once scores a huge number of GFLOP/s. Let a test check the bits.</li>
+<li><strong>Same bits or it isn't a speedup.</strong> <code>-ffast-math</code> can give you speed and a different answer. <code># speed:</code> compares bits, so it can't be fooled that way.</li>
+<li><strong>Say how many times.</strong> Three runs with different starting weights say more than one good one. Report every run, and the spread, not the best.</li>
+<li><strong>Don't look at the held-out set while you tune.</strong> Each time you pick the setting that scores best on it, it stops being held out. Keep a second one for tuning, and spend the last one once.</li>
+<li><strong>Write down the failures.</strong> "Threads made it 2 ms slower at this size" saves the next reader an evening.</li>
+</ol>
+</div>
+
+<div class="quiz" data-answer="d">
+<p class="q">Your kernel for <code>gpt_train</code> prints 5 GFLOP/s in <code>bench.py</code>, where the reference prints 0.7. Before you tell anyone, what do you do?</p>
+<div class="opts">
+<button data-k="a">Round it to 7 times faster</button>
+<button data-k="b">Run <code>bench.py</code> with more runs until the number settles</button>
+<button data-k="c">Report the fastest of the runs</button>
+<button data-k="d">Run the tests that compare its buffers with the reference's</button>
+</div>
+<p class="hint">What does <code>bench.py</code> not look at?</p>
+<div class="why"><p><code>bench.py</code> never checks an answer, so a wrong kernel can look very fast. Check the bits, then time it again.</p></div>
+</div>
+
+<div class="quiz" data-answer="a">
+<p class="q">You try 20 learning rates and pick the one that scored best on the 1000 held-out sums. It got 998. Is 998 an honest held-out score?</p>
+<div class="opts">
+<button data-k="a">No: the held-out sums picked the rate, so the score is a little too good</button>
+<button data-k="b">Yes: the model never trained on them</button>
+<button data-k="c">Yes, if you report all 20</button>
+</div>
+<p class="hint">The weights never saw them. Did something else learn from them?</p>
+<div class="why"><p>The choice of rate used them, so the number is no longer a test. Reporting all 20 is good practice, and it doesn't repair this. Pick the rate on a second set and test on the first one once.</p></div>
+</div>
+
+<div class="quiz" data-fill="2">
+<p class="q">The baseline call takes 48 ms. Yours takes 24 ms. Best of 10 runs each, the same bits. How many times faster is it?</p>
+<div class="fill"><input aria-label="answer"><button class="btn">Check</button></div>
+<p class="hint">Old time over new time.</p>
+<div class="why"><p><code>48 / 24 = 2</code>. Report the machine, the number of runs and the command with it.</p></div>
+</div>
+
+<div class="prose">
+<h2>Grade yourself</h2>
+<p>Nobody else will, so be strict. Give each row 0, 1 or 2. 8 or more is a project to be proud of.</p>
+</div>
+<div class="tablewrap"><table>
+<thead><tr><th>row</th><th>0</th><th>1</th><th>2</th></tr></thead>
+<tbody>
+<tr><td>Finish line</td><td>not a number</td><td>a number, set later</td><td>a number, written before you started, and met or missed openly</td></tr>
+<tr><td>Correctness</td><td>it looked right</td><td>passes the course's tests</td><td>those, and at least 5 tests of your own that a plausible bug fails</td></tr>
+<tr><td>Baseline</td><td>none</td><td>measured after</td><td>measured before, with the command and machine</td></tr>
+<tr><td>Measurement</td><td>one run</td><td>several runs</td><td>several runs, the spread, and the runs that failed</td></tr>
+<tr><td>Smallest version</td><td>never finished</td><td>finished late</td><td>finished first, and the rest built on it</td></tr>
+<tr><td>Write-up</td><td>none</td><td>says what you did</td><td>a stranger could repeat it and knows what you learned</td></tr>
+</tbody></table></div>
+
+<div class="prose">
+<h2>Write it up and share it</h2>
+<p>One page is enough. Use this order.</p>
+<ol>
+<li><strong>The number, in the first sentence.</strong> "Training step: 43 ms to 19 ms on one desktop, the same bits."</li>
+<li><strong>What it is,</strong> in two sentences, for someone who took week 6 and no further.</li>
+<li><strong>How to repeat it:</strong> the commands, the machine and the versions.</li>
+<li><strong>The idea,</strong> with one small example worked by hand, and one picture or table.</li>
+<li><strong>The number you expected, and what happened.</strong> Include the failures.</li>
+<li><strong>What you would do next,</strong> in one line.</li>
+</ol>
+<p>Put it in your compiler's repo as <code>PROJECT.md</code>, or on a page of your own. Post it anywhere you like to write. Your <a href="badges.html">badges page</a> makes share cards you can post beside it, for the labs and milestones you finished. Keep your compiler's source to yourself if you want to: the write-up is what people learn from.</p>
+<p>Three things help a reader more than length: say where the idea came from (name the paper or code), say what you wrote and what you borrowed, and keep every claim as small as your measurement.</p>
+</div>
+
+<div class="key">
+<span class="label">The AI policy, still</span>
+<p>An AI assistant may <strong>explain concepts, read a paper with you and help you debug by asking questions</strong>. It must <strong>never write or rewrite compiler code</strong>, and the tests and the write-up are yours too.</p>
+</div>
+
+<div class="prose">
+<h2>Checklist</h2>
+<p>Tick these in order. Your browser remembers.</p>
+</div>
+
+<ul class="checklist" id="checklist">
+<li><label><input type="checkbox" data-k="pick"><span>One idea, one kind, and the weeks it builds on are passing</span></label></li>
+<li><label><input type="checkbox" data-k="line"><span>A finish line that names a command and what it must print</span></label></li>
+<li><label><input type="checkbox" data-k="proposal"><span>The one-page proposal, with "not doing" filled in</span></label></li>
+<li><label><input type="checkbox" data-k="base"><span>The baseline, measured on my machine before I changed anything</span></label></li>
+<li><label><input type="checkbox" data-k="small"><span>The smallest version runs from end to end</span></label></li>
+<li><label><input type="checkbox" data-k="tests"><span>At least 5 tests of my own, and <code>--check-tests</code> agrees where the oracle can</span></label></li>
+<li><label><input type="checkbox" data-k="old"><span>The course's tests for every week still pass as they did</span></label></li>
+<li><label><input type="checkbox" data-k="measure"><span>The result, measured the same way as the baseline, with several runs</span></label></li>
+<li><label><input type="checkbox" data-k="held"><span>The last held-out set was used once, at the end</span></label></li>
+<li><label><input type="checkbox" data-k="write"><span>The write-up, with the failures and the commands to repeat it</span></label></li>
+<li><label><input type="checkbox" data-k="grade"><span>I graded myself with the rubric</span></label></li>
+</ul>
+
+<h2>Check yourself</h2>
+<p class="score"></p>
+
+<div class="quiz" data-answer="c">
+<p class="q">After two weeks, the smallest version still doesn't run. What now?</p>
+<div class="opts">
+<button data-k="a">Keep going, since you're almost there</button>
+<button data-k="b">Add the next feature so there is more to show</button>
+<button data-k="c">Cut the smallest version until it runs, and say in the write-up what you cut</button>
+<button data-k="d">Start another project</button>
+</div>
+<p class="hint">Which part of the project isn't finished yet, and what does every later step need?</p>
+<div class="why"><p>Everything later is measured against a version that runs. A smaller one that runs beats a bigger one that doesn't.</p></div>
+</div>
+
+<div class="prose">
+<h2>Where to look</h2>
+<ul>
+<li><a href="week11.html">Week 11 study guide</a> has smaller challenges to warm up with.</li>
+<li><a href="debugging.html">Debugging your compiler</a> shows how to shrink a failing program.</li>
+<li><a href="https://arxiv.org/abs/1910.07467">RMSNorm</a>, <a href="https://arxiv.org/abs/2106.09685">LoRA</a> and <a href="https://arxiv.org/abs/2211.17192">speculative decoding</a> are three more papers whose main idea fits in a few pages.</li>
+<li><a href="https://arxiv.org/abs/2205.14135">FlashAttention</a> is the paper behind <a href="../week9/05-flash-attention.html">lesson 9.5</a>.</li>
+</ul>
+<p>This is the last page of the course. What you build next is up to you.</p>
+</div>
+
+<nav class="pager"></nav>
+</main>
+<script src="../assets/course.js?v=3ff7505e97"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const KEY = 'cc-final-checklist'; let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch {}
+  document.querySelectorAll('#checklist input').forEach(b => {
+    b.checked = !!saved[b.dataset.k];
+    b.onchange = () => { saved[b.dataset.k] = b.checked; try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
+  });
+});
+</script>
+</body>
+</html>

@@ -35,11 +35,12 @@ def describe(path):
     elif l == 'cuda: invalid': kind = 'cuda: invalid'
     elif l.startswith('cuda copy:'): kind = 'cuda, copy budget ' + l.split(':', 1)[1].strip()
     elif l.startswith('cuda speed:'): kind = 'cuda, speed ' + l.split(':', 1)[1].strip()
+  kind += next((f", {l.split(':', 1)[1].strip()} calls" for l in lines if l.startswith('steps:')), '')
   head = []
   for l in open(path, encoding='utf-8').read().split('\n'):
     if not l.startswith('#'): break
     head.append(l[1:].strip())
-  why = ' '.join(l for l in head if l and not re.match(r'(expect|simplify|render check|time|max_bytes|speed|cuda speed|cuda copy):|render$|cuda$|cuda: invalid$', l))
+  why = ' '.join(l for l in head if l and not re.match(r'(expect|simplify|render check|time|max_bytes|speed|cuda speed|cuda copy|steps):|render$|cuda$|cuda: invalid$', l))
   return kind, re.sub(r'\.{20,}|( padding){4,}.*', '', why).strip()
 
 def page(week, rows):

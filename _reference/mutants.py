@@ -276,6 +276,7 @@ M = [
   ("w6 render bitcast nan not canonical", [("{ int32_t i; if (isnan(x)) return 0x7fc00000; memcpy(&i, &x, 4); return i; }", "{ int32_t i; memcpy(&i, &x, 4); return i; }")]),
   ("w5 render in-place store fused", [("      if any(n.op == 'load' and storage_of(n.src[0]) is storage_of(view) for n in toposort(val)):", "      if False:")]),
   ("w5 render reduce of a broadcast hoisted", [("      a1 = sv(acc1, c(0) if r in opens(xe) else A('mul', r, c(0)))", "      a1 = sv(acc1, c(0))")]),
+  ("w11 render alloc kept between calls", [('    return f"{pad}{CT[u.dtype]} a{i}[{u.arg[1]}] = {{0}};"\n  def emit', '    return f"{pad}static {CT[u.dtype]} a{i}[{u.arg[1]}] = {{0}};"\n  def emit')]),
   # ---------------- week 7: axes, threads, speed ----------------
   ("w7 thread rendered as a plain loop", [("        _, e, r, body = it; ax = axis_of(r)\n        if ax == 'upcast':", "        _, e, r, body = it; ax = axis_of(r); ax = 'loop' if ax == 'thread' else ax\n        if ax == 'upcast':"),
                                           ("  privates = thread_privates(block); private_ids = {id(a) for v in privates.values() for a in v}", "  privates = {}; private_ids = set()")]),
@@ -375,7 +376,7 @@ def apply(muts):
 # graders are pointed at it, so a test costs milliseconds instead of a Python start-up. A render test only
 # compiles C when the mutant changed the C, because identical C gives the reference's (passing) result.
 # The MNIST test is skipped: it is an end-to-end check whose parts the other tests cover, and it costs 30 s.
-SKIP = ('mnist_train',)
+SKIP = ('mnist_train', 'gpt_train', 'gpt_decode_9_3')
 TIMEOUT = 2400 if os.environ.get('UIR_CUDA_DOCKER') else 300   # seconds per mutant: a hang counts as killed
 
 def test_files():

@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attention over the past</title>
+<!-- seo: written by tools/build_seo.py -->
+<meta name="description" content="In lesson 9.5 you made attention fast, starting from scores somebody handed you. Now you build the whole step: where the scores come from, how a place is kept...">
+<link rel="canonical" href="https://sharpterminal.com/site/week11/02-attention">
+<meta property="og:site_name" content="Sharp Terminal">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Attention over the past">
+<meta property="og:description" content="In lesson 9.5 you made attention fast, starting from scores somebody handed you. Now you build the whole step: where the scores come from, how a place is kept from peeking at the answer, and how...">
+<meta property="og:url" content="https://sharpterminal.com/site/week11/02-attention">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- /seo -->
+<link rel="stylesheet" href="../assets/course.css?v=2d7acf080e">
+<style>
+  .at .cols { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: flex-start; }
+  .at .grid { display: grid; gap: 3px; }
+  .at .three { grid-template-columns: repeat(3, 3.75rem); }
+  .at .four { grid-template-columns: repeat(4, 2.5rem); }
+  .at .two { grid-template-columns: repeat(2, 2.5rem); }
+  .at .lab { font: 0.875rem var(--sans); color: var(--ink-2); margin-bottom: var(--s1); }
+  .at .c { font: 0.875rem var(--mono); text-align: center; min-height: 2.125rem; padding: 6px 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); }
+  .at .c.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .at .c.off { color: var(--ink-3); }
+</style>
+</head>
+<body data-crumbs="Week 11|Attention over the past" data-root="../">
+<main>
+<p class="eyebrow">Week 11 · Lesson 2</p>
+<h1>Attention over the past</h1>
+<p class="lede">In lesson 9.5 you made attention fast, starting from scores somebody handed you. Now you build the whole step: where the scores come from, how a place is kept from peeking at the answer, and how several attentions run side by side with the movement ops from week 5.</p>
+
+<div class="note">
+<span class="label">Goal</span>
+<p>Write attention in <code>.uir</code>: queries, keys and values, scaled scores, a causal mask, heads, and a batch of matrix multiplies.</p>
+</div>
+
+<div class="note">
+<span class="label">You'll use</span>
+<p>Softmax (<a href="../week6/02-sugar.html">lesson 6.2</a>) and the weighted average of values (<a href="../week9/05-flash-attention.html">9.5</a>), <code>reshape</code> and <code>permute</code> (<a href="../week5/02-reshape-permute.html">5.2</a>), <code>matmul</code> as a cube (<a href="../week5/04-matmul-conv.html">5.4</a>), and tokens and places (<a href="01-tokens-in-tokens-out.html">11.1</a>).</p>
+<p class="only-python">In the exercises: nested <code>for</code> loops and lists of lists (<a href="../learn/py-02-decisions-loops.html">P.2</a>, <a href="../learn/py-03-collections.html">P.3</a>).</p>
+<p class="only-ocaml">In the exercises: lists and <code>List.map</code> (<a href="../learn/ml-03-lists-matching.html">O.3</a>), and arrays with <code>for</code> loops (<a href="../learn/ml-05-mutation.html">O.5</a>).</p>
+</div>
+
+<h2>Warm up</h2>
+<p class="prose">Two questions from earlier lessons, from memory. Pulling an idea back out of your head is what makes it stay.</p>
+
+<div class="quiz" data-answer="a">
+<p class="q">In lesson 9.5, "bark" looked at "dogs" with weight 0.665. What does that weight multiply?</p>
+<div class="opts">
+<button data-k="a">The value of "dogs"</button>
+<button data-k="b">The key of "dogs"</button>
+<button data-k="c">The query of "bark"</button>
+</div>
+<p class="hint">One of the three is what a word hands over when another word looks at it.</p>
+<div class="why"><p>The value. The query and the key only decide how big the weight is. The output is the average of the values, weighted.</p></div>
+</div>
+
+<div class="quiz" data-fill="2 3 4|[2 3 4]|(2, 3, 4)|2,3,4|2x3x4|(2,3,4)">
+<p class="q"><code>%x</code> has shape <code>(3, 2, 4)</code>. What shape is <code>permute %x [1 0 2]</code>? Write the sizes separated by spaces.</p>
+<div class="fill"><input aria-label="answer"><button class="btn">check</button></div>
+<p class="hint">Lesson 5.2: new axis 0 is old axis 1, and new axis 1 is old axis 0.</p>
+<div class="why"><p><code>(2, 3, 4)</code>. The first two axes trade places, and their contents move with them.</p></div>
+</div>
+
+<div class="prose">
+<h2>The place after = knows nothing yet</h2>
+<p>After lesson 11.1, each place holds one row of numbers, made from its own token and its own place. No place knows about any other. Now look at what place 5 has to do in <code>47+85=</code>.</p>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">Place 5 holds <code>=</code> and must predict the ones digit of the sum. Which places hold the digits it needs? The tokens are <code>4 7 + 8 5 =</code>, at places 0 to 5.</p>
+<div class="opts">
+<button data-k="a">Places 0 and 3</button>
+<button data-k="b">Place 5 only</button>
+<button data-k="c">Places 1 and 4</button>
+</div>
+<p class="hint">Which digits add up to the ones digit of the sum?</p>
+<div class="why"><p>7 at place 1 and 5 at place 4. Their rows are in memory, but nothing so far brings them to place 5. Attention does.</p></div>
+</div>
+
+<div class="prose">
+<p>Here is what the trained model ended up doing. For all 10,000 problems (100 times 100 pairs of numbers), we averaged the weights that places 5, 6 and 7 give to every place, in the first of the model's two heads (a head is one attention of several, as in lesson 9.5). Nobody told it which digits to add.</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>looking from</th><th>0: tens</th><th>1: ones</th><th>2: +</th><th>3: tens</th><th>4: ones</th><th>5: =</th><th>6</th><th>7</th></tr></thead>
+<tbody>
+<tr><td>place 5, writes the ones</td><td>0.00</td><td>0.48</td><td>0.01</td><td>0.00</td><td>0.49</td><td>0.01</td><td>0</td><td>0</td></tr>
+<tr><td>place 6, writes the tens</td><td>0.39</td><td>0.04</td><td>0.09</td><td>0.38</td><td>0.04</td><td>0.03</td><td>0.02</td><td>0</td></tr>
+<tr><td>place 7, writes the hundreds</td><td>0.48</td><td>0.00</td><td>0.01</td><td>0.50</td><td>0.00</td><td>0.01</td><td>0.00</td><td>0.01</td></tr>
+</tbody></table></div>
+
+<div class="prose">
+<p>It reads like somebody adding on paper. To write the ones digit, look at the two ones digits. To write the tens, look mostly at the two tens digits, with a little left for the rest. The rest of this lesson is how a program can do that.</p>
+
+<h2>Three rows from one</h2>
+<p>A place has one row, <code>x</code>. Attention needs three things from it: a query, what it is looking for, a key, what it offers, and a value, what it hands over. They are different jobs. A digit at place 1 is looked for as "the ones digit", and that is not what it hands over.</p>
+<p>So the model has three weight matrices, <code>wq</code>, <code>wk</code> and <code>wv</code>, and makes the three rows with three matmuls:</p>
+<pre><code>q = x @ wq        k = x @ wk        v = x @ wv</code></pre>
+<p>Training picks the matrices, so it decides what to look for and what to offer. The rows are stacked, one per place, so one <code>matmul</code> makes the queries of every place at once.</p>
+</div>
+
+<div class="quiz" data-fill="6 1|[6 1]|6,1|6, 1|6.0 1.0">
+<p class="q">One place has <code>x = [1 2]</code>, and <code>wq</code> has the rows <code>0 1</code> and <code>3 0</code>. What is its query <code>x @ wq</code>? Write two numbers.</p>
+<div class="fill"><input aria-label="answer"><button class="btn">check</button></div>
+<p class="hint">First number: <code>1·0 + 2·3</code>. Second: <code>1·1 + 2·0</code>.</p>
+<div class="why"><p><code>[6 1]</code>. It is one row of an ordinary matrix multiply.</p></div>
+</div>
+
+<div class="prose">
+<h2>A score is a dot product</h2>
+<p>How well does a query match a key? Multiply them in pairs and add. That is called the <b>dot product</b>, and you have computed one for every cell of every matmul so far. It is big when the two rows have big numbers of the same sign in the same spots.</p>
+<p>Take three places with queries and keys of width 2. The numbers are made up to be easy:</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>place</th><th>query</th><th>key</th><th>value</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>2 0</td><td>1 0</td><td>10</td></tr>
+<tr><td>1</td><td>0 2</td><td>0 1</td><td>20</td></tr>
+<tr><td>2</td><td>2 2</td><td>1 1</td><td>30</td></tr>
+</tbody></table></div>
+
+<div class="prose">
+<p>Place 2 looks at all three:</p>
+<ol>
+<li><strong>Score place 0.</strong> <code>2·1 + 2·0 = 2</code>.</li>
+<li><strong>Score place 1.</strong> <code>2·0 + 2·1 = 2</code>.</li>
+<li><strong>Score place 2.</strong> <code>2·1 + 2·1 = 4</code>.</li>
+<li><strong>Softmax the scores.</strong> <code>2 2 4</code> gives the weights 0.107, 0.107 and 0.787.</li>
+<li><strong>Average the values.</strong> <code>0.107·10 + 0.107·20 + 0.787·30</code> is about 26.8.</li>
+</ol>
+<p>The scores of every place against every place make a table. Row <code>i</code> is place <code>i</code> looking, and column <code>j</code> is the place looked at:</p>
+<pre><code>S[i][j] = dot product of query i and key j</code></pre>
+</div>
+
+<div class="quiz" data-fill="0">
+<p class="q">What is <code>S[0][1]</code>, place 0 looking at place 1?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">Query 0 is <code>2 0</code> and key 1 is <code>0 1</code>.</p>
+<div class="why"><p><code>2·0 + 0·1 = 0</code>. Nothing in the query and the key lines up.</p></div>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">The queries are a <code>[3 2]</code> matrix <code>Q</code> and the keys a <code>[3 2]</code> matrix <code>K</code>, one row per place. Which matmul gives the whole <code>[3 3]</code> table?</p>
+<div class="opts">
+<button data-k="a"><code>Q @ K</code></button>
+<button data-k="b"><code>Q @ Kᵀ</code>, with <code>Kᵀ = permute K [1 0]</code></button>
+<button data-k="c"><code>Qᵀ @ K</code></button>
+</div>
+<p class="hint">A matmul pairs a row of the left with a column of the right. Where are the keys in <code>K</code>, rows or columns?</p>
+<div class="why"><p>The keys are rows of <code>K</code>, so transpose it to make them columns. Then <code>[3 2]</code> times <code>[2 3]</code> is <code>[3 3]</code>. (a) has shapes that do not match, and (c) gives a <code>[2 2]</code>.</p></div>
+</div>
+
+<div class="prose">
+<h2>Big scores need scaling down</h2>
+<p>Our model's queries and keys are 16 numbers long, not 2. A dot product of 16 pairs adds 16 products, so scores get bigger as rows get longer. With random numbers of size about 1, we measured the typical size of a dot product: 2 for length 4, 4 for length 16 and 8 for length 64. That is the square root of the length.</p>
+<p>Why do big scores hurt? Compare two rows of scores that differ only by a factor of 4:</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>scores</th><th>weights</th><th>first weight if you add 0.1 to the first score</th></tr></thead>
+<tbody>
+<tr><td>2, 1</td><td>0.731, 0.269</td><td>0.750, up by 0.019</td></tr>
+<tr><td>8, 4</td><td>0.982, 0.018</td><td>0.984, up by 0.002</td></tr>
+</tbody></table></div>
+
+<div class="quiz" data-answer="a">
+<p class="q">What does the last column mean for training?</p>
+<div class="opts">
+<button data-k="a">With big scores the gradient is small, so the model learns where to look more slowly</button>
+<button data-k="b">With big scores the gradient is large, so training goes faster</button>
+<button data-k="c">Nothing: only the weights matter, not how they move</button>
+</div>
+<p class="hint">Lesson 6.3: a gradient says how far the output moves when you nudge an input.</p>
+<div class="why"><p>A nudge of the score barely moves the weight, so the gradient is close to 0 and the step is too. Early in training, when the weights are still mostly random, that slows learning down.</p></div>
+</div>
+
+<div class="prose">
+<p>The fix is one multiply: divide every score by the square root of the length. For length 16 that is 4, so the model multiplies by 0.25. A score table made this way is called <b>scaled dot product</b>.</p>
+</div>
+
+<div class="prose">
+<h2>No peeking at the answer</h2>
+<p>In training, the model reads all 8 tokens at once. For <code>47+85=23</code>, place 5 must predict 2. But the 2 is right there, at place 6.</p>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">Guess first. Every place may look at every place, later ones too. What will training teach place 5 to do?</p>
+<div class="opts">
+<button data-k="a">Add the ones digits, as before</button>
+<button data-k="b">Nothing, because the loss is undefined</button>
+<button data-k="c">Look at place 6 and copy what is there</button>
+</div>
+<p class="hint">Training follows whatever lowers the loss fastest.</p>
+<div class="why"><p>Copying is easier than adding and always right, in training. When the model has to write the answer itself, place 6 is still empty and there is nothing to copy.</p></div>
+</div>
+
+<div class="prose">
+<p>We tried it. We trained the same model for the same 400 steps in NumPy (a Python library for grids of numbers), with looking ahead allowed:</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>on the 1000 problems training never saw (held out)</th><th>answer tokens already there to read</th><th>writing the answer itself</th></tr></thead>
+<tbody>
+<tr><td>may look ahead</td><td>1000 right</td><td>13 right</td></tr>
+<tr><td>may only look back</td><td>1000 right</td><td>1000 right</td></tr>
+</tbody></table></div>
+
+<div class="prose">
+<p>The model that peeks has a perfect score and a loss of almost 0, and it cannot add. So the rule is: a place may look at itself and at earlier places, never at later ones. This is <b>causal</b> attention, and what enforces it is a <b>mask</b>: a table that is <code>0.0</code> where the column is not after the row and <code>-1e9</code> where it is. Add it to the scores, then softmax.</p>
+<p>A score of about a billion below zero has an <code>exp</code> of exactly 0 in f32, so its weight is exactly 0. Step through three places.</p>
+</div>
+
+<div class="fig" id="mask" data-title="Scores, masked scores, weights"></div>
+
+<div class="quiz" data-answer="b">
+<p class="q">Why add -1e9 before the softmax, instead of setting the later weights to 0 after it?</p>
+<div class="opts">
+<button data-k="a">Setting weights to 0 needs an op you do not have</button>
+<button data-k="b">After the softmax, the weights that are left would no longer add up to 1</button>
+<button data-k="c">The two give the same answer, so it is only a habit</button>
+</div>
+<p class="hint">In row 0, the largest score belonged to a later place. How much weight would place 0 have left?</p>
+<div class="why"><p>Softmax shares out a total of 1. Masked before, the places that remain share all of it. Masked after, the hidden places have already taken their part, and the output shrinks by it.</p></div>
+</div>
+
+<div class="prose">
+<p>The mask itself takes a comparison. <code>%c</code> holds the place numbers <code>0 1 2</code>:</p>
+<pre><code>%ri   = reshape %c [3 1]
+%row  = expand %ri [3 3]
+%ki   = reshape %c [1 3]
+%col  = expand %ki [3 3]
+%late = cmplt %row %col
+%no   = expand -1e9 [3 3]
+%yes  = expand 0.0 [3 3]
+%mk   = where %late %no %yes</code></pre>
+<p>The full programs keep the 64 numbers of their 8 by 8 mask in a buffer, which is the same table worked out ahead of time.</p>
+</div>
+
+<div class="exercise small" data-ex="w11-02n-mask">
+<h3>Hide the places after</h3>
+<p>Slot 0 holds a <code>[3 3]</code> table of scores. Slot 1 should get the weights, with every later place hidden. The starter hides the past and shows the future. Repair one line.</p>
+</div>
+
+<div class="exercise" data-ex="w11-02-scores" data-ex-py="w11-02-scores-py">
+<h3>A table of masked scores</h3>
+<p>Write <code>scores qs ks scale</code>. <code>qs</code> and <code>ks</code> are lists of rows, one query row and one key row per place. Entry <code>[i][j]</code> of the answer is the dot product of query <code>i</code> and key <code>j</code>, times <code>scale</code>, when <code>j</code> is not after <code>i</code>, and <code>-1e9</code> when it is.</p>
+</div>
+
+<div class="prose">
+<h2>Two heads look at two things</h2>
+<p>One softmax gives a place one set of weights, and they must add up to 1. Place 6 wants several things at once: the two tens digits, and whether the ones digits carried. One set of weights blends them all into a single average.</p>
+<p>So run several attentions side by side, each with its own queries, keys, values and weights. Each is a head. Ours has <code>H = 2</code> heads. To keep the work the same, each gets half the width: the 32 numbers of a query row are two queries of 16, and the same goes for keys and values.</p>
+<p>We want the heads as a first axis, so that each head is a table of its own, with one row per place. Take a small case: 3 places, width 4, two heads of width 2. The rows hold 0 to 11.</p>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">The rows are <code>0 1 2 3</code>, <code>4 5 6 7</code> and <code>8 9 10 11</code>. Head 0 should get the first half of every row. Is <code>reshape %x [2 3 2]</code>, two heads of 3 places by 2, right?</p>
+<div class="opts">
+<button data-k="a">Yes: the shape is exactly the one we want</button>
+<button data-k="b">No: it is rejected, because 3 · 4 is not 2 · 3 · 2</button>
+<button data-k="c">No: head 0 would get <code>0 1</code>, <code>2 3</code> and <code>4 5</code></button>
+</div>
+<p class="hint">Lesson 5.2: a reshape never changes the order of the numbers. Read them off six at a time.</p>
+<div class="why"><p><code>reshape</code> cuts the numbers in order, 0 to 5 and 6 to 11. Head 0 would see all of place 0, as if it were two places, and the first half of place 1. The right head 0 is <code>0 1</code>, <code>4 5</code>, <code>8 9</code>.</p></div>
+</div>
+
+<div class="prose">
+<p>It takes two moves. Cut each row in two first, then bring the heads to the front:</p>
+<pre><code>%h = reshape %x [3 2 2]
+%p = permute %h [1 0 2]</code></pre>
+</div>
+
+<div class="fig" id="heads" data-title="Splitting 3 rows into 2 heads"></div>
+
+<div class="trap">
+<span class="label">A wrong split still trains</span>
+<p>With the <code>reshape</code> alone, every shape matches and nothing is rejected. The program runs, the loss may even go down, and the places are mixed up. The only defense is a test with different numbers everywhere, such as <code>heads_split</code> and <code>mismatch_heads_reshape_only</code> in this week's suite.</p>
+</div>
+
+<div class="prose">
+<p>After attention, the heads go back together the same way, backward: the same <code>permute</code>, because swapping two axes twice undoes it, then a <code>reshape</code> to full rows. One last matmul, with a weight matrix called <code>wo</code>, mixes what the heads brought back.</p>
+</div>
+
+<div class="exercise" data-ex="w11-02n-heads" data-ex-py="w11-02n-heads-py">
+<h3>Split rows into heads</h3>
+<p><code>xs</code> is a flat list of <code>t</code> rows, each <code>h · w</code> long. Head <code>a</code> owns the numbers from <code>a·w</code> to <code>a·w + w - 1</code> of every row. <code>split_heads xs t h w</code> returns a flat list in the order <code>[h t w]</code>. The starter reads straight through, which is what a <code>reshape</code> alone does. Fix the index.</p>
+</div>
+
+<div class="prose">
+<h2>Many matmuls in one</h2>
+<p>Now the queries have shape <code>[2 T 16]</code>, one matrix per head, and the keys too. We need one <code>Q @ Kᵀ</code> for each head. But <code>matmul</code> takes two matrices and nothing more.</p>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">In lesson 5.4 you lined A and B up in a cube with axes <code>(k, m, n)</code> and summed over <code>k</code>. With a batch of matrices there is one more axis, <code>b</code>. What should happen to it?</p>
+<div class="opts">
+<button data-k="a">Sum over it too</button>
+<button data-k="b">Keep it in both inputs and in the output, and never sum it</button>
+<button data-k="c">Expand it to size 1</button>
+</div>
+<p class="hint">Product <code>b</code> should use only matrix <code>b</code> of each side, and land in output <code>b</code>.</p>
+<div class="why"><p>It rides along. Both sides have it, the output has it, and cells with different <code>b</code> never meet.</p></div>
+</div>
+
+<div class="prose">
+<p>So line both sides up with axes <code>(b, m, k, n)</code>. A has no <code>n</code> and B has no <code>m</code>, so each gets a size-1 axis there and an <code>expand</code>. Here are two products of a 3x2 and a 2x2:</p>
+<pre><code>%ar = reshape %A [2 3 2 1]
+%ae = expand %ar [2 3 2 2]
+%br = reshape %B [2 1 2 2]
+%be = expand %br [2 3 2 2]
+%m  = mul %ae %be
+%k  = permute %m [2 0 1 3]
+%y  = reduce %k op=add pop=1</code></pre>
+<ol>
+<li><strong>Line up.</strong> Cell <code>(b, m, k, n)</code> holds <code>A[b][m][k]</code> on one side and <code>B[b][k][n]</code> on the other.</li>
+<li><strong>Multiply</strong> cell by cell.</li>
+<li><strong>Bring k to the front.</strong> <code>reduce</code> folds leading axes, and <code>k</code> is axis 2, so the order is <code>[2 0 1 3]</code>: k, b, m, n.</li>
+<li><strong>Sum it away.</strong> What is left is <code>(b, m, n)</code>.</li>
+</ol>
+</div>
+
+<div class="quiz" data-fill="34">
+<p class="q">In the test <code>batch_matmul</code>, matrix 1 of A has the rows <code>7 8</code>, <code>9 10</code> and <code>11 12</code>. Matrix 1 of B has the rows <code>2 0</code> and <code>1 1</code>. What is <code>y[1][2][0]</code>?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">Row 2 of A's matrix 1 with column 0 of B's matrix 1: <code>11·2 + 12·1</code>.</p>
+<div class="why"><p><code>22 + 12 = 34</code>. Matrix 0 had no part in it.</p></div>
+</div>
+
+<div class="exercise" data-ex="w11-02-batch-matmul">
+<h3>Two matrix multiplies in one</h3>
+<p>Slot 0 holds A, shape <code>[2 2 3]</code>. Slot 1 holds B, shape <code>[2 3 2]</code>. Store the two products, a <code>[2 2 2]</code>, into slot 2. Use movement ops, one <code>mul</code> and one <code>reduce</code>. The starter loads both and stores zeros.</p>
+</div>
+
+<div class="prose">
+<h2>The whole step</h2>
+<p>The real model has <code>B</code> problems and 2 heads each, and both are just batches. So it folds them into one axis of <code>2·B</code>: after the <code>permute</code>, one more <code>reshape</code> takes <code>[B 2 8 16]</code> to <code>[2B 8 16]</code>. That reshape is safe alone, because the two axes are already next to each other in the right order.</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>step</th><th>shape</th></tr></thead>
+<tbody>
+<tr><td>rows in: <code>x</code></td><td><code>[8B 32]</code></td></tr>
+<tr><td><code>q</code>, <code>k</code>, <code>v</code> = <code>x</code> times <code>wq</code>, <code>wk</code>, <code>wv</code></td><td><code>[8B 32]</code> each</td></tr>
+<tr><td>split into heads: reshape, permute, reshape</td><td><code>[2B 8 16]</code> each</td></tr>
+<tr><td>scores: <code>q @ kᵀ</code>, times 0.25, plus the mask</td><td><code>[2B 8 8]</code></td></tr>
+<tr><td>weights: softmax over the last axis</td><td><code>[2B 8 8]</code></td></tr>
+<tr><td>weights <code>@</code> <code>v</code></td><td><code>[2B 8 16]</code></td></tr>
+<tr><td>merge the heads: reshape, permute, reshape</td><td><code>[8B 32]</code></td></tr>
+<tr><td>times <code>wo</code></td><td><code>[8B 32]</code></td></tr>
+</tbody></table></div>
+
+<div class="quiz" data-fill="8192">
+<p class="q">With a batch of 64 problems, 2 heads and 8 places, how many scores are there in all?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">Each head of each problem has an 8 by 8 table.</p>
+<div class="why"><p><code>64 · 2 · 8 · 8 = 8192</code>, or 32 KB. With 8 places the table is small, so the model keeps it in memory. Flash attention (lesson 9.5) is for thousands of places.</p></div>
+</div>
+
+<details class="toggle">
+<summary>All the attention lines of <code>gpt_answer.uir</code> for 100 problems, for when your shapes do not match</summary>
+<div class="prose">
+<p>Here <code>2B</code> is 200 and <code>8B</code> is 800. The softmax lines, <code>%atxp</code> to <code>%at</code>, are lesson 11.3's subject. Each <code>stage</code> (<a href="../week4/04-materialization.html">lesson 4.4</a>) tells the compiler to work a value out once and keep it.</p>
+<pre><code>%qm      = matmul %xf %wq
+%q       = stage %qm
+%qh      = reshape %q [100 8 2 16]
+%qp      = permute %qh [0 2 1 3]
+%qf      = reshape %qp [200 8 16]
+%km      = matmul %xf %wk
+%k       = stage %km
+%kh      = reshape %k [100 8 2 16]
+%kp      = permute %kh [0 2 1 3]
+%kf      = reshape %kp [200 8 16]
+%vm      = matmul %xf %wv
+%v       = stage %vm
+%vh      = reshape %v [100 8 2 16]
+%vp      = permute %vh [0 2 1 3]
+%vf      = reshape %vp [200 8 16]
+%kt      = permute %kf [0 2 1]
+%scar    = reshape %qf [200 8 16 1]
+%sca     = expand %scar [200 8 16 8]
+%scbr    = reshape %kt [200 1 16 8]
+%scb     = expand %scbr [200 8 16 8]
+%scm     = mul %sca %scb
+%sck     = permute %scm [2 0 1 3]
+%scs     = reduce %sck op=add pop=1
+%sc      = stage %scs
+%sd      = expand 0.25 [200 8 8]
+%ss      = mul %sc %sd
+%mkr     = reshape %mask [1 8 8]
+%mk      = expand %mkr [200 8 8]
+%sm      = add %ss %mk
+%atxp    = permute %sm [2 0 1]
+%atx     = reduce %atxp op=max pop=1
+%atd     = detach %atx
+%attr    = reshape %atd [200 8 1]
+%att     = expand %attr [200 8 8]
+%atz     = sub %sm %att
+%atf     = exp %atz
+%ate     = stage %atf
+%atup    = permute %ate [2 0 1]
+%atu     = reduce %atup op=add pop=1
+%ats     = stage %atu
+%atvr    = reshape %ats [200 8 1]
+%atv     = expand %atvr [200 8 8]
+%atq     = fdiv %ate %atv
+%at      = stage %atq
+%yar     = reshape %at [200 8 8 1]
+%ya      = expand %yar [200 8 8 16]
+%ybr     = reshape %vf [200 1 8 16]
+%yb      = expand %ybr [200 8 8 16]
+%ym      = mul %ya %yb
+%yk      = permute %ym [2 0 1 3]
+%ys      = reduce %yk op=add pop=1
+%y       = stage %ys
+%yh      = reshape %y [100 2 8 16]
+%yp      = permute %yh [0 2 1 3]
+%yf      = reshape %yp [800 32]
+%om      = matmul %yf %wo</code></pre>
+</div>
+</details>
+
+<details class="toggle">
+<summary>How the averages and the peeking experiment were made, for when you want to redo them</summary>
+<div class="prose">
+<p>The table of weights comes from running <code>gpt-trained.f32</code> over all 100 times 100 problems and averaging, in NumPy. The second head looks in the same places on average and differs from problem to problem. Most of those problems were in the training set, which is fine for seeing where the model looks.</p>
+<p>The peeking experiment follows the week's training recipe from the same starting weights: 400 steps of Adam, batches of 64. With the causal mask its losses match the reference: 2.516 on call 1, 1.538 on call 50 and 0.009 on call 400. With the mask all zeros the loss is 0.004 by call 50. "Writing the answer itself" starts with zeros at places 6 and 7, fills in the model's own pick one place at a time, and runs the model again for each.</p>
+</div>
+</details>
+
+<div class="prose">
+<h2>What you can do now</h2>
+<ul>
+<li>Make queries, keys and values with three matmuls, and say what each is for.</li>
+<li>Build the table of scaled scores with <code>q @ kᵀ</code>, and say why it is scaled.</li>
+<li>Hide later places with a causal mask, added before the softmax, and say what goes wrong without it.</li>
+<li>Split rows into heads with a <code>reshape</code> and a <code>permute</code>, and merge them again.</li>
+<li>Write a batch of matmuls with movement ops, one <code>mul</code> and one <code>reduce</code>.</li>
+</ul>
+</div>
+
+<h2>Check yourself</h2>
+<p class="score"></p>
+
+<div class="quiz" data-fill="1">
+<p class="q">With the causal mask, place 0 may look only at itself. What weight does it give itself, whatever the scores are?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">Softmax shares out a total of 1 among the places that are not hidden.</p>
+<div class="why"><p>1. There is only one place to share with. Row 0 of the weights is always <code>1 0 0 ...</code>.</p></div>
+</div>
+
+<div class="quiz" data-answer="a">
+<p class="q">A program takes the gradient of place 0's weight on itself with respect to place 0's score of place 2. What does it get (lesson 6.3)?</p>
+<div class="opts">
+<button data-k="a">0: nudging a hidden score changes nothing</button>
+<button data-k="b">-1e9, the mask's value</button>
+<button data-k="c">1, because the mask is added</button>
+</div>
+<p class="hint">Nudge the score by 0.1. Is it still about a billion below zero?</p>
+<div class="why"><p>0. The hidden score's weight stays exactly 0 and the others do not move. This week's test <code>grad_mask_future</code> checks it.</p></div>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">The rows <code>0 1 2 3</code> and <code>4 5 6 7</code> are two places. You split them into two heads with <code>reshape [2 2 2]</code> and <code>permute [1 0 2]</code>. What is head 1?</p>
+<div class="opts">
+<button data-k="a"><code>4 5</code> and <code>6 7</code></button>
+<button data-k="b"><code>2 3</code> and <code>6 7</code></button>
+<button data-k="c"><code>1 3</code> and <code>5 7</code></button>
+</div>
+<p class="hint">Head 1 owns the second half of every place's row.</p>
+<div class="why"><p><code>2 3</code> from place 0 and <code>6 7</code> from place 1. Answer (a) is what the reshape alone would give.</p></div>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">In the batched matmul, <code>%m</code> has axes <code>(b, m, k, n)</code>. Someone leaves out the <code>permute</code> and writes <code>reduce %m op=add pop=1</code>. Which axis gets summed (lesson 5.4)?</p>
+<div class="opts">
+<button data-k="a"><code>k</code>, since it is the one the two sides share</button>
+<button data-k="b"><code>n</code>, the last one</button>
+<button data-k="c"><code>b</code>, the first one</button>
+</div>
+<p class="hint"><code>reduce</code> knows nothing about matmuls. Which axes does <code>pop=1</code> fold?</p>
+<div class="why"><p>The first axis, <code>b</code>. The batches would be added together and <code>k</code> would stay, so the shape would be <code>(m, k, n)</code>.</p></div>
+</div>
+
+<p class="prose">Next, <a href="03-blocks-and-loss.html">lesson 11.3</a>: the softmax that cannot overflow, the rest of the block around attention, and the one number that says how wrong the model is.</p>
+
+<nav class="pager"></nav>
+</main>
+<script src="../assets/course.js?v=3ff7505e97"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const { h } = CC;
+  const fig = (id, steps) => CC.stepper(document.getElementById(id), steps, (s, body) => body.append(s.draw()));
+  const grid = (cls, rows, on, off) => h('div', { class: 'grid ' + cls }, rows.flatMap((r, i) => r.map((v, j) =>
+    h('div', { class: 'c' + (on && on(i, j) ? ' on' : off && off(i, j) ? ' off' : ''), text: String(v) }))));
+  const part = (label, g) => h('div', {}, [h('div', { class: 'lab', text: label }), g]);
+  const side = (...parts) => h('div', { class: 'at' }, [h('div', { class: 'cols' }, parts)]);
+
+  const S = [[0.5, 2, 1], [1, 0.5, 3], [2, 1, 0]];
+  const late = (i, j) => j > i;
+  const softmax = r => { const m = Math.max(...r), e = r.map(x => Math.exp(x - m)), t = e.reduce((a, b) => a + b, 0); return e.map(x => x / t); };
+  const masked = S.map((r, i) => r.map((v, j) => late(i, j) ? -1e9 : v));
+  const show = rows => rows.map(r => r.map(v => v === -1e9 ? '-1e9' : v.toFixed(1)));
+  const W = masked.map(softmax).map(r => r.map(v => v.toFixed(3)));
+  const open = S.map(softmax).map(r => r.map(v => v.toFixed(3)));
+  const blank = [['', '', ''], ['', '', ''], ['', '', '']];
+  const upTo = n => W.map((r, i) => i < n ? r : blank[i]);
+  fig('mask', [
+    { caption: 'A table of scores. Row <code>i</code> is place <code>i</code> looking, column <code>j</code> the place it looks at. Which entries are a place looking ahead?', draw: () => side(part('scores', grid('three', show(S)))) },
+    { caption: 'These three: the column is after the row. With no mask, softmax would give place 0 only ' + open[0][0] + ' of its own weight, and the rest would go to places it must not see.', draw: () => side(part('scores', grid('three', show(S), late)), part('weights with no mask', grid('three', open, late))) },
+    { caption: 'Add the mask. The scores on and below the diagonal do not change. What will row 0 of the weights be?', draw: () => side(part('scores', grid('three', show(S), null, late)), part('scores plus mask', grid('three', show(masked), late))) },
+    { caption: 'Softmax, row 0: the hidden scores have an <code>exp</code> of 0, so place 0 gives all its weight to itself.', draw: () => side(part('scores plus mask', grid('three', show(masked), i => i === 0)), part('weights', grid('three', upTo(1), i => i === 0))) },
+    { caption: 'Row 1: the scores 1.0 and 0.5 share all the weight, ' + W[1][0] + ' and ' + W[1][1] + '. The 3.0 was the biggest score, and it counts for nothing.', draw: () => side(part('scores plus mask', grid('three', show(masked), i => i === 1)), part('weights', grid('three', upTo(2), i => i === 1))) },
+    { caption: 'Row 2: the last place may look at everything, so nothing is hidden. Every row adds up to 1.', draw: () => side(part('scores plus mask', grid('three', show(masked), i => i === 2)), part('weights', grid('three', W, i => i === 2))) },
+  ]);
+
+  const x = [0, 1, 2].map(i => [0, 1, 2, 3].map(j => 4 * i + j));
+  const head = a => x.map(r => r.slice(2 * a, 2 * a + 2));
+  const flat = x.flat();
+  const wrong = a => [0, 1, 2].map(i => flat.slice(6 * a + 2 * i, 6 * a + 2 * i + 2));
+  const rows = (on) => part('3 places, width 4', grid('four', x, on));
+  fig('heads', [
+    { caption: 'Three places, one row each. Head 0 should get the first two numbers of every row, and head 1 the last two.', draw: () => side(rows()) },
+    { caption: '<code>reshape [3 2 2]</code> cuts every row in two. The axes are now place, head, element. Nothing has moved. The highlighted numbers belong to head 0.', draw: () => side(rows((i, j) => j < 2)) },
+    { caption: '<code>permute [1 0 2]</code> puts the head axis first. Head 0 collects its half from each place, one row per place.', draw: () => side(rows((i, j) => j < 2), part('head 0', grid('two', head(0), () => true))) },
+    { caption: 'Head 1 collects the other halves. The shape is <code>[2 3 2]</code>: 2 heads, 3 places, width 2.', draw: () => side(rows((i, j) => j >= 2), part('head 0', grid('two', head(0))), part('head 1', grid('two', head(1), () => true))) },
+    { caption: 'For comparison, <code>reshape [2 3 2]</code> alone. The same shape, but head 0 holds both halves of place 0 and half of place 1.', draw: () => side(rows((i, j) => 4 * i + j < 6), part('wrong head 0', grid('two', wrong(0), () => true)), part('wrong head 1', grid('two', wrong(1)))) },
+  ]);
+});
+</script>
+</body>
+</html>

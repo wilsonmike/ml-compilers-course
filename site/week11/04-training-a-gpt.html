@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training a GPT</title>
+<!-- seo: written by tools/build_seo.py -->
+<meta name="description" content="You have the whole model and its loss. Now run it 400 times. At call 50 the model gets none of 64 sums right. At call 300 it gets all 64, and it can add pairs...">
+<link rel="canonical" href="https://sharpterminal.com/site/week11/04-training-a-gpt">
+<meta property="og:site_name" content="Sharp Terminal">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Training a GPT">
+<meta property="og:description" content="You have the whole model and its loss. Now run it 400 times. At call 50 the model gets none of 64 sums right. At call 300 it gets all 64, and it can add pairs of numbers it has never seen. This...">
+<meta property="og:url" content="https://sharpterminal.com/site/week11/04-training-a-gpt">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- /seo -->
+<link rel="stylesheet" href="../assets/course.css?v=2d7acf080e">
+<style>
+  .tr .two { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-start; }
+  .tr .g { border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: var(--s2); background: var(--panel); min-width: 13rem; }
+  .tr .lab { font: 0.875rem var(--sans); color: var(--ink-2); margin-bottom: var(--s1); }
+  .tr .g > .lab { color: var(--ink); font-weight: 600; }
+  .tr .pair { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: 3px var(--s2); align-items: center; font: 0.875rem var(--mono); }
+  .tr .c { font: 0.875rem var(--mono); text-align: center; min-height: 2.125rem; padding: 6px 4px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); }
+  .tr .c.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .tr .wide { max-width: 34rem; }
+  .tr svg { width: 100%; height: auto; display: block; margin-bottom: var(--s3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); }
+</style>
+</head>
+<body data-crumbs="Week 11|Training a GPT" data-root="../">
+<main>
+  <p class="eyebrow">Week 11 · Lesson 4</p>
+  <h1>Training a GPT</h1>
+  <p class="lede">You have the whole model and its loss. Now run it 400 times. At call 50 the model gets none of 64 sums right. At call 300 it gets all 64, and it can add pairs of numbers it has never seen. This lesson is about what has to survive from one call to the next, and how each weight decides how far to move.</p>
+
+  <div class="note">
+    <span class="label">Goal</span>
+    <p>Write one training step with Adam, say what must be kept and what must be fresh on every call, and read a loss curve.</p>
+  </div>
+
+  <div class="note">
+    <span class="label">You'll use</span>
+    <p>Stores, loads and <code>after</code> (<a href="../week2/02-load-store-after.html">2.2</a>). Bounds of <code>mod</code> (<a href="../week2/03-bounds.html">2.3</a>). <code>stage</code> (<a href="../week4/04-materialization.html">4.4</a>). The training step and learning rate (<a href="../week6/05-data-and-mnist.html">6.5</a>). Cross-entropy (<a href="03-blocks-and-loss.html">11.3</a>).</p>
+    <p class="only-python">In one exercise: <code>for</code> loops (<a href="../learn/py-02-decisions-loops.html">P.2</a>).</p>
+    <p class="only-ocaml">In one exercise: <code>ref</code> and loops over a list (<a href="../learn/ml-05-mutation.html">O.5</a>).</p>
+  </div>
+
+  <h2>Warm up</h2>
+  <p class="prose">Two questions from earlier lessons, from memory.</p>
+
+  <div class="quiz" data-answer="c">
+    <p class="q"><code>%n</code> is an i32 loaded from a buffer, so it could be anything. What can the compiler prove about <code>mod %n 4</code>?</p>
+    <div class="opts">
+      <button data-k="a">Nothing</button>
+      <button data-k="b">It is at most 4</button>
+      <button data-k="c">It is 0, 1, 2 or 3</button>
+      <button data-k="d">It is between -3 and 3</button>
+    </div>
+    <p class="hint">Lesson 2.3. This language's <code>mod</code> floors, so it is not C's <code>%</code>.</p>
+    <div class="why"><p>0 to 3, for every <code>%n</code>, even a negative one. This lesson needs it to pick a batch.</p></div>
+  </div>
+
+  <div class="quiz" data-fill="0.9">
+    <p class="q">A weight is 1.0, its gradient is 0.2 and the learning rate is 0.5. What is the weight after a week 6 step?</p>
+    <div class="fill"><input aria-label="answer" inputmode="decimal"><button class="btn">check</button></div>
+    <p class="hint">Lesson 6.5: old weight minus learning rate times gradient.</p>
+    <div class="why"><p>1.0 - 0.5 × 0.2 = 0.9. How far a weight moves is the learning rate times its gradient. Remember that rule, because Adam changes it.</p></div>
+  </div>
+
+  <div class="prose">
+    <h2>Four hundred steps, one kernel</h2>
+    <p>Week 6 had no way to repeat a step, so the MNIST program wrote its step out 50 times, about 2000 lines. Without its 10 buffers, the GPT's step is 217 lines, and training takes 400 steps.</p>
+  </div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">Written out the week 6 way, about how long would the GPT's training program be?</p>
+    <div class="opts">
+      <button data-k="a">About 9,000 lines</button>
+      <button data-k="b">About 87,000 lines</button>
+      <button data-k="c">About 870,000 lines</button>
+    </div>
+    <p class="hint">217 times 400.</p>
+    <div class="why"><p>86,800. Every step would be the same graph with new names, rendered to C 400 times over.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>So write the step once and call the kernel 400 times. A test asks for that with a header line:</p>
+<pre><code># steps: 400</code></pre>
+    <p>The grader fills every buffer from the program, calls your <code>kernel</code> 400 times in one process, and only then looks at the buffers. Nothing in the program changes between calls. The smallest example is a counter:</p>
+<pre><code>%n  = buffer 1 dtype=i32 slot=0
+%v  = shrink %n 0 []
+%x  = load %v
+%y  = add %x 1
+%s  = store %v %y
+%n1 = after %n %s</code></pre>
+  </div>
+
+  <div class="quiz" data-fill="5">
+    <p class="q">With <code># steps: 5</code>, what does <code>%n</code> hold at the end? It starts at 0.</p>
+    <div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+    <p class="hint">Each call loads what the last call left.</p>
+    <div class="why"><p>5. The buffer is filled once, before the first call. After that it keeps what it is given.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>Anything that must survive from call to call is called <b>state</b>, and it lives in buffers. The training program's state is the weights, two more numbers per weight, a step counter, and two powers you will meet below.</p>
+
+    <h2>What must be fresh</h2>
+    <p>Buffers keep their contents. Everything else must not. This program adds up <code>1 2 3 0</code> in an <code>alloc</code>, then adds the result to <code>%o</code>:</p>
+<pre><code>%a  = alloc 1 dtype=i32
+%i  = range 4
+%xv = shrink %x %i []
+%xe = load %xv
+%av = shrink %a 0 []
+%c  = load %av
+%n  = add %c %xe
+%s  = store %av %n</code></pre>
+    <p>A compiler can render <code>%a</code> in two ways that look alike:</p>
+<pre><code>int32_t a5[1] = {0};
+static int32_t a5[1];</code></pre>
+    <p>The second is tempting. A large array does not fit on the stack, and <code>static</code> moves it off. A <code>static</code> array also starts at zero, so one call gives the right answer. So answer this before you step through three calls.</p>
+  </div>
+
+  <div class="quiz" data-fill="36">
+    <p class="q">After three calls, what does <code>%o</code> hold with the <code>static</code> array?</p>
+    <div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+    <p class="hint">The array is 6 after call 1, 12 after call 2, 18 after call 3. <code>%o</code> adds them.</p>
+    <div class="why"><p>6 + 12 + 18 = 36. The right answer is 18. C zeroes a <code>static</code> array once, when the program starts.</p></div>
+  </div>
+
+  <div class="fig tr" id="fresh" data-title="Three calls, two ways to render the alloc"></div>
+
+  <div class="prose">
+    <p>Three rules, and a compiler that keeps them passes all the <code>r_steps_</code> tests:</p>
+    <ol>
+      <li><strong>Buffers are read on every call.</strong> The numbers in the program are only the contents before call 1. A compiler that prints them into the kernel as constants computes the same step 400 times from the starting weights.</li>
+      <li><strong>An <code>alloc</code> starts at zero on every call.</strong> So does any memory your compiler makes for itself: the running total of a <code>reduce</code>, and the memory behind a <code>stage</code>. If it is <code>static</code>, fill it with zeros at the top of the kernel.</li>
+      <li><strong>Every call has the same result as a first call</strong> that started from those buffers. Nothing else may be remembered.</li>
+    </ol>
+  </div>
+
+  <div class="quiz" data-answer="a">
+    <p class="q">A compiler keeps a staged gradient in a <code>static</code> array and has no zeroing. Its one-call tests all pass, because the kernel overwrites every element before reading it. Is the array a bug?</p>
+    <div class="opts">
+      <button data-k="a">No: nothing from an earlier call can be read</button>
+      <button data-k="b">Yes: <code>static</code> is always wrong</button>
+      <button data-k="c">Yes: it runs out of memory after some calls</button>
+    </div>
+    <p class="hint">The rule is about what a load can see.</p>
+    <div class="why"><p>No. If each element is written before it is read, old contents never matter. The trouble is <code>+=</code> into memory that was not zeroed, as a running total does.</p></div>
+  </div>
+
+  <div class="prose">
+    <h2>A new batch on every call</h2>
+    <p>The program is the same on every call, so how does it train on different problems? By asking the counter. There are 9000 problems of 9 tokens, and a batch is 64 problems:</p>
+<pre><code>%stv     = shrink %step 0 []
+%st      = load %stv
+%bi      = mod %st 140
+%off     = mul %bi 576
+%rowv    = shrink %prob %off [576]
+%rows    = load %rowv</code></pre>
+    <ol>
+      <li><strong>Load the counter.</strong> 0 on call 1, 1 on call 2.</li>
+      <li><strong>Wrap it.</strong> <code>mod %st 140</code> is the batch number, as 140 whole batches fit in 9000 problems.</li>
+      <li><strong>Find its first token.</strong> A batch is 64 × 9 = 576 tokens.</li>
+      <li><strong>Load 576 tokens</strong> from there.</li>
+    </ol>
+  </div>
+
+  <div class="quiz" data-fill="40">
+    <p class="q">How many of the 9000 problems are in no batch?</p>
+    <div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+    <p class="hint">140 batches of 64.</p>
+    <div class="why"><p>140 × 64 = 8960, so 40 are left over and never used. The program trades them for whole batches.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">Call 141 loads the counter and finds 140. Which batch does it train on?</p>
+    <div class="opts">
+      <button data-k="a">Batch 140, the last one</button>
+      <button data-k="b">Batch 0, again</button>
+      <button data-k="c">None: the program is rejected on that call</button>
+    </div>
+    <p class="hint"><code>mod 140 140</code>.</p>
+    <div class="why"><p>Batch 0. The 400 calls go through the batches almost three times.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">Leave out the <code>mod</code> and write <code>%off = mul %st 576</code>. You promise to call the kernel only 100 times, so every offset would fit. What does the compiler say?</p>
+    <div class="opts">
+      <button data-k="a">It compiles, and works for 100 calls</button>
+      <button data-k="b">It compiles, and crashes at call 141</button>
+      <button data-k="c">It is rejected</button>
+    </div>
+    <p class="hint">Lesson 2.3: bounds are proved before the program runs.</p>
+    <div class="why"><p>Rejected. A number loaded from memory can be anything, and the compiler never hears your promise. The test <code>rejected_batch_offset_unbounded</code> is a small version of this program.</p></div>
+  </div>
+
+  <div class="exercise" data-ex="w11-04n-batch">
+    <h3>Pick this call's batch</h3>
+    <p><code>%d</code> holds 12 tokens: 4 batches of 3. <code>%sb</code> is the step counter. The starter always reads batch 0 and never counts. Make it read batch <code>mod %n 4</code> into slot 2, and leave the counter one higher.</p>
+  </div>
+
+  <div class="prose">
+    <h2>One learning rate does not fit all</h2>
+    <p>The week 6 step was: weight minus learning rate times gradient. Train the GPT that way, with a fixed rate, and it learns slowly. The reference ran 400 calls at each of four learning rates, 0.01, 0.1, 0.5 and 1.0. The best of the four ended with 9 of the 64 sums right in its last batch. A rate that starts at 1.0 and falls to 0 does much better, 60, but one from 0.5 gives 3 and one from 2.0 gives nan, so you have to find the one rate that works. Here is why.</p>
+  </div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">One weight has gradient 0.1 and another has -20. You want both to move by about 0.01. Which learning rate does that?</p>
+    <div class="opts">
+      <button data-k="a">0.01</button>
+      <button data-k="b">None: one needs 0.1 and the other 0.0005</button>
+      <button data-k="c">0.05, halfway between</button>
+    </div>
+    <p class="hint">Learning rate times 0.1 is 0.01. And learning rate times 20 is 0.01.</p>
+    <div class="why"><p>0.1 and 0.0005, 200 times apart. A rate small enough for the second hardly moves the first. And a gradient's size is different for each weight, and on each call.</p></div>
+  </div>
+
+  <div class="prose">
+    <p><b>Adam</b> is a rule that fixes this by dividing each weight's step by the size of that weight's own recent gradients. It keeps two numbers per weight:</p>
+    <ul>
+      <li><code>mom</code>, a <b>running mean</b> of the gradient: <code>mom = 0.9 · mom + 0.1 · g</code>. It remembers direction. Gradients that keep flipping sign cancel.</li>
+      <li><code>var</code>, a <b>running square</b>: <code>var = 0.99 · var + 0.01 · g²</code>. Its square root is the typical size of <code>g</code>.</li>
+    </ul>
+    <p>The step is about <code>lr · mom / sqrt(var)</code>. Size divided by size leaves direction, so a weight moves by about <code>lr</code>, whatever the size of its gradient. Both start at zero, though, and that needs a repair.</p>
+    <p>One weight at 1.0, gradient 2, learning rate 0.01, call 1:</p>
+    <ol>
+      <li><strong>Mean.</strong> 0.9 × 0 + 0.1 × 2 = 0.2. Far below 2, since it started at 0.</li>
+      <li><strong>Square.</strong> 0.99 × 0 + 0.01 × 4 = 0.04. Far below 4.</li>
+      <li><strong>Correct the mean.</strong> Divide by <code>1 - 0.9</code>, which is 0.1: exactly 2.</li>
+      <li><strong>Correct the square.</strong> Divide by <code>1 - 0.99</code>, which is 0.01: exactly 4.</li>
+      <li><strong>Step.</strong> 0.01 × 2 / sqrt(4) = 0.01. The weight becomes 0.99.</li>
+    </ol>
+    <p>On call <code>n</code> the divisors are <code>1 - 0.9^n</code> and <code>1 - 0.99^n</code>, which grow to 1, so the correction fades. Step through three calls. The third gradient is -2: guess first whether the weight goes up or down.</p>
+  </div>
+
+  <div class="fig tr" id="adam" data-title="Adam, one weight, gradients 2, 2, -2"></div>
+
+  <div class="quiz" data-answer="a">
+    <p class="q">On the third call the gradient is -2, so the week 6 rule would raise the weight. Adam lowered it a little. Why?</p>
+    <div class="opts">
+      <button data-k="a">The mean still remembers the two gradients of 2</button>
+      <button data-k="b">The correction divides by a negative number</button>
+      <button data-k="c">The learning rate fell below 0</button>
+    </div>
+    <p class="hint">Look at <code>mom</code> on that call: is it positive or negative?</p>
+    <div class="why"><p><code>mom</code> is 0.9 × 0.38 - 0.2 = 0.142, still positive. One batch that disagrees slows the weight down. It takes several to turn it around.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">Call 1. Three weights, <code>1.0 -2.0 0.5</code>, with gradients <code>0.1 -20.0 0.0</code> and learning rate 0.01. What are the new weights?</p>
+    <div class="opts">
+      <button data-k="a"><code>0.999 -1.8 0.5</code></button>
+      <button data-k="b"><code>0.99 -2.01 0.49</code></button>
+      <button data-k="c"><code>0.99 -1.99 0.5</code></button>
+    </div>
+    <p class="hint">On the first call the corrected mean is <code>g</code> and the corrected square is <code>g²</code>.</p>
+    <div class="why"><p><code>g / sqrt(g²)</code> is 1 or -1, so the first two move by 0.01 against their gradient's sign. The test <code>adam_first_step</code> checks this. The third has gradient 0, and 0 / 0 would be nan. So the rule divides by <code>sqrt(var) + 1e-8</code>, and it stays put.</p></div>
+  </div>
+
+  <div class="exercise" data-ex="w11-04n-adam" data-ex-py="w11-04n-adam-py">
+    <h3>Adam for one weight</h3>
+    <p>One weight, and a list with the gradient it gets on each call. <code>adam w grads lr</code> should return the weight after all the calls, but it skips the correction. On call <code>n</code>, counting from 1, divide the mean by <code>1 - 0.9^n</code> and the square by <code>1 - 0.99^n</code> before the weight moves. Keep <code>mom</code> and <code>var</code> themselves uncorrected. Answers are compared to six decimals.</p>
+  </div>
+
+  <div class="prose">
+    <h2>Adam in .uir</h2>
+    <p>The program's <code>mom</code> and <code>var</code> are buffers of 9216, one entry per weight. It never computes <code>0.9^n</code> from <code>n</code>. It keeps both powers in a buffer that starts at <code>[1.0 1.0]</code>, and multiplies:</p>
+<pre><code>%pl      = load %pows
+%pm      = mul %pl [0.9 0.99]
+%pn      = stage %pm
+%c1b     = index %pn 0
+%c1a     = sub 1.0 %c1b
+%c1      = recip %c1a</code></pre>
+    <p><code>%c1</code> is what the mean is multiplied by. <code>%c2</code> is built the same way from <code>index %pn 1</code>. On call 1 they are about 10 and 100.</p>
+    <p>The line that takes the gradient is followed by a <code>stage</code>:</p>
+<pre><code>%grad    = gradient %lv %flat
+%g       = stage %grad</code></pre>
+    <p>The gradient is used once in the mean and twice in the square. The <code>stage</code> says to compute it once.</p>
+  </div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">All the loads of <code>%w</code>, <code>%mom</code>, <code>%var</code> and <code>%pows</code> read the plain buffers, and the stores come at the end. Which contents does each load see?</p>
+    <div class="opts">
+      <button data-k="a">The new ones, once the stores have run</button>
+      <button data-k="b">The ones from before this call's stores</button>
+      <button data-k="c">It depends on the order of the C lines</button>
+    </div>
+    <p class="hint">Lesson 2.2: to see a store's effect, a load goes through the name <code>after</code> gives.</p>
+    <div class="why"><p>The old ones. A renderer has to keep that true even when a store becomes a loop. If it overwrote a weight and then loaded it for a gradient, the bits would change.</p></div>
+  </div>
+
+  <div class="exercise" data-ex="w11-04-adam-step">
+    <h3>One Adam step in .uir</h3>
+    <p>Three weights. The gradient is given in slot 1, and the starter only updates the two powers. Write the rest, with learning rate 0.01, in this order so the bits match:</p>
+    <ol>
+      <li>New mean: old mean times 0.9, plus <code>g</code> times 0.1.</li>
+      <li>New square: old square times 0.99, plus <code>g · g</code> times 0.01.</li>
+      <li>Corrections: <code>recip</code> of 1.0 minus each new power. Multiply the mean by the first and the square by the second.</li>
+      <li>Step: the corrected mean, <code>fdiv</code> by (<code>sqrt</code> of the corrected square, plus 1e-08), then times 0.01. Subtract it from the weights.</li>
+      <li>Store the weights (slot 0), the uncorrected mean (slot 2) and the uncorrected square (slot 3).</li>
+    </ol>
+  </div>
+
+  <div class="prose">
+    <h2>Steps that shrink to nothing</h2>
+    <p>Adam's steps stay near the learning rate even when the gradients are small. At the start you want that: the weights are random and far from good. Near the end it is a problem, because weights that are nearly right keep getting knocked about.</p>
+    <p>So the learning rate falls in a straight line, from 0.01 on call 1 to almost 0 on call 400:</p>
+<pre><code>%sf      = cast %st dtype=f32
+%lp      = mul %sf 0.00250000
+%lf      = sub 1.0 %lp
+%lr      = mul %lf 0.01</code></pre>
+    <p>0.0025 is 1/400, and <code>%st</code> is the counter, one less than the call's number.</p>
+  </div>
+
+  <div class="quiz" data-fill="0.005">
+    <p class="q">What is the learning rate on call 201?</p>
+    <div class="fill"><input aria-label="answer" inputmode="decimal"><button class="btn">check</button></div>
+    <p class="hint">The counter is 200. 200 × 0.0025 = 0.5.</p>
+    <div class="why"><p>0.01 × (1 - 0.5) = 0.005, half way down. On call 400 the counter is 399, so it is 0.000025.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>Does it matter? Here is the same program with the learning rate held at 0.01, next to the real one. Each number is how many of the 1000 held-out sums come out right:</p>
+  </div>
+
+  <div class="tablewrap"><table>
+    <tr><th>after call</th><th>150</th><th>200</th><th>250</th><th>300</th><th>350</th><th>400</th></tr>
+    <tr><td>rate falls to 0</td><td>714</td><td>911</td><td>970</td><td>998</td><td>1000</td><td>1000</td></tr>
+    <tr><td>rate stays 0.01</td><td>769</td><td>601</td><td>977</td><td>765</td><td>996</td><td>773</td></tr>
+  </table></div>
+
+  <div class="prose">
+    <p>With a fixed rate the model learns, then forgets some of it, then learns it again. Where it stands at call 400 is partly luck. With a falling rate it settles.</p>
+
+    <h2>Reading the loss curve</h2>
+    <p>A <b>loss curve</b> is the loss of each call, in order. These are the reference compiler's numbers. The loss and the count are for the call's own batch, before its update.</p>
+  </div>
+
+  <div class="tablewrap"><table>
+    <tr><th>call</th><th>1</th><th>50</th><th>100</th><th>150</th><th>200</th><th>250</th><th>300</th><th>400</th></tr>
+    <tr><td>loss</td><td>2.516</td><td>1.538</td><td>1.349</td><td>0.329</td><td>0.118</td><td>0.050</td><td>0.018</td><td>0.009</td></tr>
+    <tr><td>exactly right, of 64</td><td>0</td><td>0</td><td>1</td><td>47</td><td>60</td><td>63</td><td>64</td><td>64</td></tr>
+  </table></div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">From call 1 to call 50 the loss falls from 2.516 to 1.538, yet the model gets no sum right. What might it have learned? Remember that a sum counts only if all three digits are right.</p>
+    <div class="opts">
+      <button data-k="a">Nothing: the loss is noise</button>
+      <button data-k="b">A little about every digit</button>
+      <button data-k="c">One of the three digits, completely</button>
+    </div>
+    <p class="hint">The last digit it writes is the hundreds, which is only ever 0 or 1. By then it can see the tens digit of the answer.</p>
+    <div class="why"><p>The hundreds digit. With the weights from after call 50, the first 2000 training problems give hundreds right in all 2000, ones in 253 and tens in 208. Guessing a digit would give about 200.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>The number 1.538 says the same thing, if you know how to ask. Guessing evenly among ten digits has loss <code>log 10</code>, about 2.303. Two digits guessed and one known for sure is (2.303 + 2.303 + 0) / 3 = 1.535. The model sat on that shelf until it found out how to add the ones.</p>
+    <p>Step along the curve. The three bottom numbers are how many of the first 2000 training problems have that digit right, using the weights after that call, with the right earlier digits given as input.</p>
+  </div>
+
+  <div class="fig tr" id="curve" data-title="The loss curve and the three digits"></div>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">At call 150 the loss is 0.329. Very roughly, what probability is the model giving a right token?</p>
+    <div class="opts">
+      <button data-k="a">0.33</button>
+      <button data-k="b">0.72</button>
+      <button data-k="c">0.97</button>
+    </div>
+    <p class="hint">The loss is <code>-log p</code>, so <code>p</code> is <code>exp</code> of minus the loss.</p>
+    <div class="why"><p><code>exp(-0.329)</code> is about 0.72. It is a kind of average over 192 places: some are nearly 1 and a few are poor. And at call 400, <code>exp(-0.009)</code> is about 0.99.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>Three things to look at in any loss curve:</p>
+    <ol>
+      <li><strong>The first number.</strong> It should be near <code>log</code> of the number of choices. Here, 2.48.</li>
+      <li><strong>The shelves.</strong> A flat stretch often means the easy part is learned and the hard part is not.</li>
+      <li><strong>A sudden nan or a rise.</strong> Something overflowed, or the steps are too large.</li>
+    </ol>
+
+    <h2>Problems it has never seen</h2>
+  </div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">A program stores the answers to all 9000 training problems in a table and looks them up. It gets 9000 of 9000 right. What does that tell you about the 1000 problems it was never given?</p>
+    <div class="opts">
+      <button data-k="a">It will get about 1000 right</button>
+      <button data-k="b">It will get about 900 right</button>
+      <button data-k="c">Nothing: it may get none</button>
+    </div>
+    <p class="hint">Can a table answer a question that is not in it?</p>
+    <div class="why"><p>Nothing. It memorized and cannot add. From the training problems alone, you cannot tell that program from one that adds.</p></div>
+  </div>
+
+  <div class="prose">
+    <p>So <code>add-held.i32</code> keeps 1000 problems that training never sees. They are <b>held out</b>. A model that only memorized would fail them.</p>
+    <p>After 400 calls ours gets 1000 of 1000. It trained on 8960 of the 10,000 possible sums and gets every held-out one right, so it did not only store a list.</p>
+  </div>
+
+  <div class="trap">
+    <span class="label">Scores from the training data</span>
+    <p>The 64 at call 400 is counted on a batch the model has trained on twice before. It is a good sign that the program runs and a poor measure of the model. The test on <code>gpt_train.uir</code> needs 60 of 64 to show that your compiler trains. The test on held-out problems comes in lesson 11.5.</p>
+  </div>
+
+  <details class="toggle">
+    <summary>What the correction does to the first steps, for when you wonder whether to skip it</summary>
+    <div class="prose">
+      <p>On call 1 the uncorrected step happens to be the same size: 0.1 / sqrt(0.01) is 1. Then it grows. With a steady gradient, call 2's step is 0.38 / sqrt(0.0796) = 1.35 times too large, call 10's is 2.1 times, and it falls slowly back to 1.</p>
+      <p>In this training run, leaving it out did no harm: the model still reached 1000 of 1000. A step twice as large at the start is not enough to break a model this small. In a larger model with a rate chosen near its limit, it can be.</p>
+    </div>
+  </details>
+
+  <details class="toggle">
+    <summary>How the 400-call test is graded, for when yours fails</summary>
+    <div class="prose">
+      <p>Tests with <code># steps:</code> normally compare bits: the buffers after <code>N</code> calls must match running the program <code>N</code> times, each from the buffers the run before left. <code>gpt_train.uir</code> also has <code># render check:</code>, so it only tests that slot 7, the count of right answers, is at least 60 after the last call. If the small <code>r_steps_</code> tests pass and this one does not, look at the loss in slot 6 after one call: it should be near 2.516.</p>
+      <p>The batch loss in slot 6 and the count in slot 7 are computed from the weights before the update. After the last call the buffers hold the weights it would use next.</p>
+    </div>
+  </details>
+
+  <div class="prose">
+    <h2>What you can do now</h2>
+    <ul>
+      <li>Say what a kernel keeps between calls and what must be fresh.</li>
+      <li>Pick a batch from a counter, with a <code>mod</code> the bounds checker accepts.</li>
+      <li>Do two Adam steps by hand, and write one in .uir.</li>
+      <li>Say why the learning rate falls.</li>
+      <li>Read a loss curve and say what a held-out set is for.</li>
+    </ul>
+    <p>Next, lesson 11.5 puts the trained weights to work: the model writes an answer one token at a time.</p>
+  </div>
+
+  <h2>Check yourself</h2>
+  <p class="score"></p>
+
+  <div class="quiz" data-answer="b">
+    <p class="q">A compiler passes every week 6 test and gets no better than the first loss, 2.516 on every call, in <code>gpt_train.uir</code>. Which bug fits best?</p>
+    <div class="opts">
+      <button data-k="a">A wrong <code>relu</code></button>
+      <button data-k="b">The buffers' first contents are printed into the kernel as constants, and loads use those</button>
+      <button data-k="c">The learning rate is too small</button>
+    </div>
+    <p class="hint">What would make every call see the starting weights and the step counter 0?</p>
+    <div class="why"><p>Printed constants. Week 6's program calls the kernel once, so it never notices. The second call is what shows it. A learning rate that is too small would still change the bits a little, and a wrong <code>relu</code> would change the first loss.</p></div>
+  </div>
+
+  <div class="quiz" data-fill="0.19">
+    <p class="q">On call 2, what is <code>1 - 0.9^n</code>, the divisor for the mean?</p>
+    <div class="fill"><input aria-label="answer" inputmode="decimal"><button class="btn">check</button></div>
+    <p class="hint">0.9 × 0.9 is 0.81.</p>
+    <div class="why"><p>0.19. In the figure, 0.38 / 0.19 is 2, the gradient it has been getting.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="c">
+    <p class="q">You run this training on 2 devices, as in lesson 10.5, each with 32 of the 64 problems. Each device can compute the sum of its half's losses and its gradient. Where can Adam's update run?</p>
+    <div class="opts">
+      <button data-k="a">On each device, using only its own half's gradient</button>
+      <button data-k="b">On neither: Adam needs all 64 problems on one device</button>
+      <button data-k="c">On the weights, after the two halves' gradients are added</button>
+    </div>
+    <p class="hint">Lesson 10.5: the gradient of a sum is the sum of the gradients. Adam only needs the total.</p>
+    <div class="why"><p>After adding. Adam's mean and square must see the whole batch's gradient. Two separate updates would use two different halves, and the squares would not match the batch's.</p></div>
+  </div>
+
+  <div class="quiz" data-answer="a">
+    <p class="q"><code>%grad</code> is used three times: once in the mean and twice in the square. Without <code>%g = stage %grad</code>, what may a fusing compiler do?</p>
+    <div class="opts">
+      <button data-k="a">Work out parts of the gradient again at each use</button>
+      <button data-k="b">Give a wrong gradient</button>
+      <button data-k="c">Reject the program</button>
+    </div>
+    <p class="hint">Lesson 4.4: <code>stage</code> forces a value to be computed once.</p>
+    <div class="why"><p>The answer is the same, with more work. The gradient walks back through the whole model, so it is an expensive value to compute several times.</p></div>
+  </div>
+
+  <nav class="pager"></nav>
+</main>
+<script src="../assets/course.js?v=3ff7505e97"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const { h } = CC;
+  const cell = (v, on) => h('div', { class: 'c' + (on ? ' on' : ''), text: String(v) });
+  const panel = (name, pairs) => h('div', { class: 'g' }, [h('div', { class: 'lab', text: name }),
+    h('div', { class: 'pair' }, pairs.map(([k, v, on]) => [h('div', { text: k }), cell(v, on)]).flat())]);
+
+  const x = [1, 2, 3, 0], total = x.reduce((a, b) => a + b, 0);
+  const run = keep => { let a = 0, o = 0; return [1, 2, 3].map(() => { if (!keep) a = 0; const start = a; a += total; o += a; return { start, a, o }; }); };
+  const good = run(false), bad = run(true);
+  const fresh = [{ caption: 'Before the first call. Both arrays are zero and <code>%o</code> is 0.', i: -1 },
+    ...[0, 1, 2].map(i => ({ i, caption: `<b>Call ${i + 1}.</b> Fresh: the array starts at 0, ends at ${good[i].a}, and <code>%o</code> becomes ${good[i].o}. Static: the array starts at ${bad[i].start}, ends at ${bad[i].a}, and <code>%o</code> becomes ${bad[i].o}.${i === 2 ? ' The buffer should be ' + good[2].o + '.' : ''}` }))];
+  CC.stepper(document.getElementById('fresh'), fresh, (s, body) => {
+    const row = r => (s.i < 0 ? [['array at the start', 0], ['array at the end', '-'], ['%o', 0]] : [['array at the start', r[s.i].start], ['array at the end', r[s.i].a], ['%o', r[s.i].o, true]]);
+    body.append(h('div', { class: 'two' }, [panel('int32_t a5[1] = {0}', row(good)), panel('static int32_t a5[1]', row(bad))]));
+  });
+
+  const grads = [2, 2, -2], lr = 0.01;
+  let w = 1, m = 0, v = 0, pm = 1, pv = 1;
+  const f = (z, d) => Number(z.toFixed(d)).toString();
+  const adam = [{ caption: 'Before call 1. The weight is 1. The mean and the square start at 0, and both powers at 1.', rows: [['w', '1'], ['mom', '0'], ['var', '0'], ['powers', '1, 1']] }];
+  grads.forEach((g, i) => {
+    const w0 = w; m = 0.9 * m + 0.1 * g; v = 0.99 * v + 0.01 * g * g; pm *= 0.9; pv *= 0.99;
+    const mh = m / (1 - pm), vh = v / (1 - pv), step = lr * mh / (Math.sqrt(vh) + 1e-8); w -= step;
+    adam.push({ caption: `<b>Call ${i + 1}, gradient ${g}.</b> Corrected: ${f(m, 4)} / ${f(1 - pm, 3)} = ${f(mh, 3)} and ${f(v, 6)} / ${f(1 - pv, 6)} = ${f(vh, 3)}. The step is 0.01 × ${f(mh, 3)} / ${f(Math.sqrt(vh), 3)} = ${f(step, 5)}, so the weight goes from ${f(w0, 5)} to ${f(w, 5)}.`,
+      rows: [['w', f(w, 5), true], ['mom', f(m, 4)], ['var', f(v, 6)], ['powers', f(pm, 3) + ', ' + f(pv, 4)]] });
+  });
+  CC.stepper(document.getElementById('adam'), adam, (s, body) => body.append(h('div', { class: 'two' }, [panel('the state', s.rows)])));
+
+  const pts = [[1, 2.5162, 191, 206, 755], [2, 2.4265, 228, 199, 1216], [10, 1.8815, 202, 200, 1542], [20, 1.6323, 204, 159, 1825], [50, 1.538, 253, 208, 2000], [100, 1.3489, 901, 252, 2000],
+    [150, 0.3292, 1698, 1720, 2000], [200, 0.1183, 1938, 1888, 1987], [250, 0.0498, 1949, 1962, 2000], [300, 0.0177, 2000, 1998, 2000], [400, 0.009, 2000, 2000, 2000]];
+  const px = c => 10 + c / 400 * 300, py = l => 110 - l / 2.6 * 100;
+  const notes = ['The first call. The loss is near log 12.', 'One step in, and the hundreds digit moves first.', 'The hundreds digit leads. Ones and tens are about 1 in 10, as a guess would be.', 'Hundreds nearly done. The loss falls only because of it.',
+    'The shelf. Hundreds are all right, and ones and tens are guesses. The loss is close to 1.535.', 'The ones digit is being learned. The loss leaves the shelf.', 'Ones and tens are both mostly right now.', 'A few mistakes left in each digit.', 'Nearly there.', 'Almost no mistakes on 2000 problems.', 'All 2000 right, in every digit.'];
+  const curve = pts.map((p, i) => ({ p, caption: `<b>Call ${p[0]}.</b> Loss ${p[1].toFixed(3)}. ${notes[i]}` }));
+  CC.stepper(document.getElementById('curve'), curve, (s, body) => {
+    const svg = h('svg', { viewBox: '0 0 320 120', role: 'img', 'aria-label': `Loss falling from 2.516 at call 1 to 0.009 at call 400, now at call ${s.p[0]}` },
+      h('path', { d: pts.map((p, i) => (i ? 'L' : 'M') + px(p[0]) + ' ' + py(p[1])).join(' '), fill: 'none', stroke: 'var(--ink-2)', 'stroke-width': '1.5' }),
+      h('circle', { cx: px(s.p[0]), cy: py(s.p[1]), r: 4, fill: 'var(--ink)' }));
+    body.append(h('div', { class: 'wide' }, [svg, panel('first 2000 training problems', [['ones digit right', s.p[2]], ['tens digit right', s.p[3]], ['hundreds digit right', s.p[4]]])]));
+  });
+});
+</script>
+</body>
+</html>

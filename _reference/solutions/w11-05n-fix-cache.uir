@@ -1,0 +1,29 @@
+%kc   = buffer 8 dtype=i32 slot=0
+%new  = buffer 2 dtype=i32 slot=1
+%qb   = buffer 2 dtype=i32 slot=2
+%ps   = buffer 1 dtype=i32 slot=3
+%o    = buffer 4 dtype=i32 slot=4
+%sb   = buffer 4 [0 1 2 3] dtype=i32 slot=5
+%psv  = shrink %ps 0 []
+%raw  = load %psv
+%at   = mod %raw 4
+%row  = mul %at 2
+%key  = load %new
+%kw   = shrink %kc %row [2]
+%kst  = store %kw %key
+%k1   = after %kc %kst
+%kept = load %k1
+%k    = reshape %kept [4 2]
+%q    = load %qb
+%qr   = reshape %q [1 2]
+%qe   = expand %qr [4 2]
+%m    = mul %k %qe
+%mp   = permute %m [1 0]
+%sc   = reduce %mp op=add pop=1
+%seat = load %sb
+%ate  = expand %at [4]
+%late = cmplt %ate %seat
+%zero = expand 0 [4]
+%res  = where %late %zero %sc
+%os   = store %o %res
+%o1   = after %o %os

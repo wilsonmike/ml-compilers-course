@@ -1,0 +1,86 @@
+# render
+# max_bytes: 120000
+# the gradient of attention with respect to its input and its query weights
+%xb      = buffer 32 [0.034 -0.732 -0.531 -0.258 0.474 -0.641 0.427 0.310 -0.830 0.336 -0.818 -0.750 0.188 -0.523 0.754 -0.039 -0.353 0.593 -0.941 0.450 -0.893 -0.698 0.904 0.362 -0.554 -0.768 0.945 0.330 0.641 -0.720 0.250 -0.291] dtype=f32 slot=0
+%xl      = load %xb
+%wqb     = buffer 64 [-0.318 -0.200 0.137 -0.182 -0.137 -0.436 0.397 0.177 0.365 -0.080 0.422 0.021 0.111 0.088 0.288 -0.125 -0.484 -0.560 -0.357 -0.553 0.467 -0.023 0.312 -0.599 -0.036 0.468 0.143 -0.086 -0.041 -0.480 -0.414 -0.409 -0.150 -0.137 0.456 -0.417 -0.295 -0.267 -0.406 -0.256 -0.318 -0.022 -0.561 0.509 -0.157 0.526 0.225 0.209 -0.034 0.534 -0.459 0.202 -0.251 0.209 0.275 -0.404 -0.359 -0.570 -0.323 -0.506 -0.119 0.568 -0.163 -0.226] dtype=f32 slot=1
+%wql     = load %wqb
+%wq      = reshape %wql [8 8]
+%wkb     = buffer 64 [-0.038 -0.260 0.279 0.262 -0.404 -0.311 0.207 0.529 0.175 -0.083 0.571 -0.592 -0.527 0.335 -0.108 -0.546 0.058 0.588 0.023 -0.180 -0.487 -0.515 0.479 -0.011 0.523 -0.535 -0.308 -0.539 -0.123 -0.528 -0.293 -0.111 -0.233 -0.538 -0.555 0.566 -0.385 0.010 -0.117 0.038 -0.499 -0.223 -0.470 0.050 0.506 0.118 0.428 -0.343 -0.579 0.048 -0.016 0.086 -0.148 0.150 0.271 0.496 -0.231 -0.061 0.392 -0.331 -0.461 -0.226 -0.495 0.327] dtype=f32 slot=2
+%wkl     = load %wkb
+%wk      = reshape %wkl [8 8]
+%wvb     = buffer 64 [0.383 -0.225 -0.444 -0.502 -0.306 -0.499 -0.086 0.092 -0.306 -0.526 0.241 -0.542 -0.360 -0.257 -0.151 -0.482 -0.095 -0.223 0.303 0.067 0.475 0.185 0.312 0.090 -0.069 0.380 0.187 0.546 0.274 0.241 -0.279 0.374 -0.141 -0.444 -0.521 -0.397 -0.285 0.211 -0.257 -0.524 0.317 0.069 -0.567 -0.539 -0.444 -0.171 0.432 0.539 0.134 -0.323 -0.085 -0.165 -0.204 -0.585 0.101 0.392 0.272 -0.486 0.036 -0.395 0.251 -0.065 0.526 0.354] dtype=f32 slot=3
+%wvl     = load %wvb
+%wv      = reshape %wvl [8 8]
+%wob     = buffer 64 [-0.458 -0.220 0.498 -0.047 -0.079 -0.070 0.321 0.524 0.039 0.564 0.115 -0.476 0.377 -0.097 -0.537 0.574 -0.561 0.092 -0.022 0.458 -0.129 -0.341 -0.268 -0.359 0.075 -0.172 0.301 -0.310 -0.178 -0.302 0.579 0.408 0.420 0.142 -0.119 -0.428 0.398 -0.012 -0.555 -0.397 -0.482 0.261 0.480 -0.361 0.356 -0.211 0.219 0.436 0.148 0.360 -0.148 -0.588 0.014 0.104 -0.378 -0.133 -0.219 -0.568 -0.226 -0.141 -0.029 0.244 -0.121 0.579] dtype=f32 slot=4
+%wol     = load %wob
+%wo      = reshape %wol [8 8]
+%mb      = buffer 16 [0.0 -1e9 -1e9 -1e9 0.0 0.0 -1e9 -1e9 0.0 0.0 0.0 -1e9 0.0 0.0 0.0 0.0] dtype=f32 slot=5
+%ml      = load %mb
+%mk      = reshape %ml [4 4]
+%X       = reshape %xl [4 8]
+%qm      = matmul %X %wq
+%q       = stage %qm
+%qh      = reshape %q [4 2 4]
+%qp      = permute %qh [1 0 2]
+%km      = matmul %X %wk
+%k       = stage %km
+%kh      = reshape %k [4 2 4]
+%kp      = permute %kh [1 0 2]
+%vm      = matmul %X %wv
+%v       = stage %vm
+%vh      = reshape %v [4 2 4]
+%vp      = permute %vh [1 0 2]
+%kt      = permute %kp [0 2 1]
+%sar     = reshape %qp [2 4 4 1]
+%sa      = expand %sar [2 4 4 4]
+%sbr     = reshape %kt [2 1 4 4]
+%sb      = expand %sbr [2 4 4 4]
+%sm      = mul %sa %sb
+%sk      = permute %sm [2 0 1 3]
+%ss      = reduce %sk op=add pop=1
+%s       = stage %ss
+%sd      = expand 0.5 [2 4 4]
+%ss_1    = mul %s %sd
+%mer     = reshape %mk [1 4 4]
+%me      = expand %mer [2 4 4]
+%sm_1    = add %ss_1 %me
+%axp     = permute %sm_1 [2 0 1]
+%ax      = reduce %axp op=max pop=1
+%ad      = detach %ax
+%atr     = reshape %ad [2 4 1]
+%at      = expand %atr [2 4 4]
+%az      = sub %sm_1 %at
+%af      = exp %az
+%ae      = stage %af
+%aup     = permute %ae [2 0 1]
+%au      = reduce %aup op=add pop=1
+%as      = stage %au
+%avr     = reshape %as [2 4 1]
+%av      = expand %avr [2 4 4]
+%aq      = fdiv %ae %av
+%a       = stage %aq
+%yar     = reshape %a [2 4 4 1]
+%ya      = expand %yar [2 4 4 4]
+%ybr     = reshape %vp [2 1 4 4]
+%yb      = expand %ybr [2 4 4 4]
+%ym      = mul %ya %yb
+%yk      = permute %ym [2 0 1 3]
+%ys      = reduce %yk op=add pop=1
+%y       = stage %ys
+%yp      = permute %y [1 0 2]
+%yf      = reshape %yp [4 8]
+%om      = matmul %yf %wo
+%o       = stage %om
+%r       = add %X %o
+%rf      = reshape %r [32]
+%sq      = mul %rf %rf
+%L       = reduce %sq op=add
+%g       = gradient %L %xl
+%gq      = gradient %L %wql
+%res = buffer 32 dtype=f32 slot=9
+%rst = store %res %g
+%res1 = after %res %rst
+%o2 = buffer 64 dtype=f32 slot=10
+%o2s = store %o2 %gq
+%o21 = after %o2 %o2s

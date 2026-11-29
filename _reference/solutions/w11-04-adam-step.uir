@@ -1,0 +1,46 @@
+%wb  = buffer 3 dtype=f32 slot=0
+%gb  = buffer 3 dtype=f32 slot=1
+%mb  = buffer 3 dtype=f32 slot=2
+%vb  = buffer 3 dtype=f32 slot=3
+%pb  = buffer 2 dtype=f32 slot=4
+%w   = load %wb
+%g   = load %gb
+%m0  = load %mb
+%v0  = load %vb
+%p0  = load %pb
+%pn  = mul %p0 [0.9 0.99]
+%k1  = expand 0.9 [3]
+%k2  = expand 0.1 [3]
+%k3  = expand 0.99 [3]
+%k4  = expand 0.01 [3]
+%ma  = mul %m0 %k1
+%mc  = mul %g %k2
+%m   = add %ma %mc
+%gg  = mul %g %g
+%va  = mul %v0 %k3
+%vc  = mul %gg %k4
+%v   = add %va %vc
+%pm  = index %pn 0
+%dm  = sub 1.0 %pm
+%cm  = recip %dm
+%pv  = index %pn 1
+%dv  = sub 1.0 %pv
+%cv  = recip %dv
+%me  = expand %cm [3]
+%mh  = mul %m %me
+%ve  = expand %cv [3]
+%vh  = mul %v %ve
+%rt  = sqrt %vh
+%eps = expand 1e-08 [3]
+%dn  = add %rt %eps
+%u   = fdiv %mh %dn
+%st  = mul %u %k4
+%nw  = sub %w %st
+%s1  = store %wb %nw
+%w1  = after %wb %s1
+%s2  = store %mb %m
+%m1  = after %mb %s2
+%s3  = store %vb %v
+%v1  = after %vb %s3
+%s0  = store %pb %pn
+%pb1 = after %pb %s0

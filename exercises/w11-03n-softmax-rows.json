@@ -1,0 +1,96 @@
+{
+ "id": "w11-03n-softmax-rows",
+ "lang": "uir",
+ "mode": "buffers",
+ "out_slot": 1,
+ "title": "Softmax that does not overflow",
+ "starter": "%xb  = buffer 6 dtype=f32 slot=0\n%yb  = buffer 6 dtype=f32 slot=1\n%v   = load %xb\n%x   = reshape %v [2 3]\n%e   = exp %x\n%ep  = permute %e [1 0]\n%s   = reduce %ep op=add\n%sr  = reshape %s [2 1]\n%se  = expand %sr [2 3]\n%p   = fdiv %e %se\n%pf  = reshape %p [6]\n%st  = store %yb %pf\n%y1  = after %yb %st\n",
+ "tests": [
+  {
+   "data": {
+    "0": [
+     1000.0,
+     1000.0,
+     1000.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "sample": true,
+   "expect": "[0.3333333432674408 0.3333333432674408 0.3333333432674408 0.3333333432674408 0.3333333432674408 0.3333333432674408]"
+  },
+  {
+   "data": {
+    "0": [
+     1000.0,
+     999.0,
+     -1000.0,
+     1.0,
+     2.0,
+     3.0
+    ]
+   },
+   "sample": true,
+   "expect": "[0.7310585975646973 0.2689414322376251 0.0 0.09003057330846786 0.2447284758090973 0.6652409434318542]"
+  },
+  {
+   "data": {
+    "0": [
+     0.0,
+     0.0,
+     0.0,
+     5.0,
+     5.0,
+     -500.0
+    ]
+   },
+   "expect": "[0.3333333432674408 0.3333333432674408 0.3333333432674408 0.5 0.5 0.0]"
+  },
+  {
+   "data": {
+    "0": [
+     89.0,
+     88.0,
+     87.0,
+     -89.0,
+     -88.0,
+     -87.0
+    ]
+   },
+   "expect": "[0.6652409434318542 0.2447284758090973 0.09003057330846786 0.09003057330846786 0.2447284758090973 0.6652409434318542]"
+  },
+  {
+   "data": {
+    "0": [
+     0.0,
+     0.0,
+     300.0,
+     300.0,
+     0.0,
+     0.0
+    ]
+   },
+   "expect": "[0.0 0.0 1.0 1.0 0.0 0.0]"
+  },
+  {
+   "data": {
+    "0": [
+     -1000.0,
+     -1000.0,
+     -1001.0,
+     2.5,
+     -2.5,
+     0.5
+    ]
+   },
+   "expect": "[0.42231881618499756 0.42231881618499756 0.15536241233348846 0.8756005764007568 0.0058997501619160175 0.11849965155124664]"
+  }
+ ],
+ "hints": [
+  "Each row needs its own largest entry. The classes are the last axis and `reduce` pops the first one, so `permute` first, as the sum two lines further down does.",
+  "`%xp = permute %x [1 0]` and `%m = reduce %xp op=max` give 2 numbers, one per row. Wrap them: `%md = detach %m`.",
+  "Spread them back over the rows with `%mr = reshape %md [2 1]` and `%me = expand %mr [2 3]`. Then `%z = sub %x %me`, and take `exp %z` in place of `exp %x`."
+ ],
+ "explain": "Subtracting a row's largest entry from the whole row multiplies every `exp` in that row by the same number, so it cancels in the division and the probabilities stay the same. After it, every input to `exp` is 0 or less, so every result is at most 1 and nothing overflows. The largest entry must be taken per row: with one maximum for the whole grid, a row far below the other would become all zeros, and zero divided by zero is nan. `detach` changes no value here. It tells `gradient` to send nothing through the maximum."
+}

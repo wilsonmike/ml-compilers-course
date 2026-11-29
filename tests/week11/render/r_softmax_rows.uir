@@ -1,0 +1,24 @@
+# render
+# softmax over the last axis of a [2 3 6] value
+%xb      = buffer 36 [0.737 1.451 1.771 2.655 1.439 2.534 -2.826 -0.206 2.660 0.894 2.405 -2.321 -0.186 -1.521 0.263 0.444 -2.921 -1.700 -1.323 2.498 1.594 -2.042 1.783 -2.167 0.705 -2.240 -2.989 2.228 -1.743 -1.707 2.895 2.234 -1.264 2.769 0.235 1.067] dtype=f32 slot=0
+%x       = load %xb
+%xr      = reshape %x [2 3 6]
+%pxp     = permute %xr [2 0 1]
+%px      = reduce %pxp op=max pop=1
+%pd      = detach %px
+%ptr     = reshape %pd [2 3 1]
+%pt      = expand %ptr [2 3 6]
+%pz      = sub %xr %pt
+%pf      = exp %pz
+%pe      = stage %pf
+%pup     = permute %pe [2 0 1]
+%pu      = reduce %pup op=add pop=1
+%ps      = stage %pu
+%pvr     = reshape %ps [2 3 1]
+%pv      = expand %pvr [2 3 6]
+%pq      = fdiv %pe %pv
+%p       = stage %pq
+%pflat = reshape %p [36]
+%res = buffer 36 dtype=f32 slot=9
+%rst = store %res %pflat
+%res1 = after %res %rst

@@ -1,0 +1,13 @@
+# logits near 1000 stay finite because the largest is subtracted first
+%b  = buffer 4 [1000.0 999.0 -1000.0 1000.0] dtype=f32 slot=0
+%x  = load %b
+%m  = reduce %x op=max
+%md = detach %m
+%me = expand %md [4]
+%z  = sub %x %me
+%e  = exp %z
+%s  = reduce %e op=add
+%se = expand %s [4]
+%p  = fdiv %e %se
+%want = stack 0.42231882 0.15536241 0.0 0.42231882
+%t = assert %p %want

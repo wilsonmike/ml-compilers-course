@@ -1,0 +1,53 @@
+{
+ "id": "w11-04n-adam",
+ "lang": "ocaml",
+ "title": "Adam for one weight",
+ "show": "(Printf.sprintf \"%.6f\")",
+ "starter": "let adam (w : float) (grads : float list) (lr : float) : float =\n  let w = ref w and mom = ref 0.0 and var = ref 0.0 in\n  List.iteri (fun i g ->\n    let n = float_of_int (i + 1) in\n    ignore n;\n    mom := 0.9 *. !mom +. 0.1 *. g;\n    var := 0.99 *. !var +. 0.01 *. g *. g;\n    w := !w -. lr *. !mom /. (sqrt !var +. 1e-8)) grads;\n  !w\n",
+ "tests": [
+  {
+   "expr": "adam 1.0 [2.0] 0.01",
+   "expect": "0.990000",
+   "sample": true
+  },
+  {
+   "expr": "adam 1.0 [2.0; 2.0] 0.01",
+   "expect": "0.980000",
+   "sample": true
+  },
+  {
+   "expr": "adam 1.0 [0.001] 0.01",
+   "expect": "0.990000"
+  },
+  {
+   "expr": "adam (-2.0) [-20.0] 0.01",
+   "expect": "-1.990000"
+  },
+  {
+   "expr": "adam 0.5 [0.0; 0.0] 0.01",
+   "expect": "0.500000"
+  },
+  {
+   "expr": "adam 1.0 [2.0; 2.0; -2.0] 0.01",
+   "expect": "0.977380"
+  },
+  {
+   "expr": "adam 0.0 [1.0; -1.0; 1.0; -1.0] 0.1",
+   "expect": "-0.123053"
+  },
+  {
+   "expr": "adam 3.0 [] 0.01",
+   "expect": "3.000000"
+  },
+  {
+   "expr": "adam 1.0 (List.init 50 (fun _ -> 3.0)) 0.01",
+   "expect": "0.500000"
+  }
+ ],
+ "hints": [
+  "`n` is already there: 1.0 on the first call, 2.0 on the second. Make two new numbers from `!mom` and `!var`.",
+  "`let m = !mom /. (1.0 -. 0.9 ** n) in` and `let v = !var /. (1.0 -. 0.99 ** n) in`.",
+  "Use `m` and `v` in the last line, and drop `ignore n`. `mom` and `var` keep their own values for the next call."
+ ],
+ "explain": "After one call with gradient 2 the mean is 0.2 and the square is 0.04, far below 2 and 4, because both started at zero. Dividing by `1 - 0.9 = 0.1` and `1 - 0.99 = 0.01` gives 2 and 4 back, so the step is `lr \u00b7 2 / 2`. The step is about `lr` for a gradient of 2, of 0.001 or of -20. A gradient that keeps changing sign gives a mean near 0, so the weight moves little. The corrected numbers are only used for this step: `mom` and `var` carry on uncorrected."
+}

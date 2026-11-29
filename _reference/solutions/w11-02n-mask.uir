@@ -1,0 +1,29 @@
+%b  = buffer 9 dtype=f32 slot=0
+%o  = buffer 9 dtype=f32 slot=1
+%c  = buffer 3 [0 1 2] dtype=i32 slot=2
+%sl = load %b
+%s  = reshape %sl [3 3]
+%ci = load %c
+%ri = reshape %ci [3 1]
+%row = expand %ri [3 3]
+%ki = reshape %ci [1 3]
+%col = expand %ki [3 3]
+%late = cmplt %row %col
+%no = expand -1e9 [3 3]
+%yes = expand 0.0 [3 3]
+%mk = where %late %no %yes
+%sm = add %s %mk
+%pt = permute %sm [1 0]
+%m  = reduce %pt op=max pop=1
+%mr = reshape %m [3 1]
+%me = expand %mr [3 3]
+%z  = sub %sm %me
+%ex = exp %z
+%et = permute %ex [1 0]
+%su = reduce %et op=add pop=1
+%sr = reshape %su [3 1]
+%se = expand %sr [3 3]
+%a  = fdiv %ex %se
+%af = reshape %a [9]
+%st = store %o %af
+%o1 = after %o %st

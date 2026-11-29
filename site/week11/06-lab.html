@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab: a GPT on your compiler</title>
+<!-- seo: written by tools/build_seo.py -->
+<meta name="description" content="There is nothing to add to the language this week. You find the bugs that only a real program can reach, then you write the program that writes the GPT, train...">
+<link rel="canonical" href="https://sharpterminal.com/site/week11/06-lab">
+<meta property="og:site_name" content="Sharp Terminal">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Lab: a GPT on your compiler">
+<meta property="og:description" content="There is nothing to add to the language this week. You find the bugs that only a real program can reach, then you write the program that writes the GPT, train it with C your own compiler printed, and...">
+<meta property="og:url" content="https://sharpterminal.com/site/week11/06-lab">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- /seo -->
+<link rel="stylesheet" href="../assets/course.css?v=2d7acf080e">
+</head>
+<body data-crumbs="Week 11|Lab: a GPT on your compiler" data-root="../">
+<main>
+<p class="eyebrow">Week 11 · Lesson 6</p>
+<h1>Lab: a GPT on your compiler</h1>
+<p class="lede">There is nothing to add to the language this week. You find the bugs that only a real program can reach, then you write the program that writes the GPT, train it with C your own compiler printed, and ask it sums.</p>
+
+<div class="note">
+<span class="label">Goal</span>
+<p>Pass all 48 week 11 tests with your own compiler. Then train the GPT from a program generator you wrote, and have it answer a sum you type.</p>
+</div>
+
+<div class="note">
+<span class="label">You'll use</span>
+<p>Your compiler from the <a href="../week10/06-lab.html">week 10 lab</a>, and lessons <a href="01-tokens-in-tokens-out.html">11.1</a>, <a href="02-attention.html">11.2</a>, <a href="03-blocks-and-loss.html">11.3</a>, <a href="04-training-a-gpt.html">11.4</a> and <a href="05-answering.html">11.5</a>. The C <code>main</code> around a kernel is from <a href="../week2/05-the-runtime.html">lesson 2.5</a>.</p>
+</div>
+
+<h2>Warm up</h2>
+<p class="prose">Pulling an idea back out of your head is what makes it stay.</p>
+
+<div class="quiz" data-fill="18">
+<p class="q">A kernel adds up <code>1 2 3 0</code> in an <code>alloc</code>, then adds the result to a buffer that starts at 0. What is in the buffer after 3 calls?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">Lesson 11.4: which of the two is fresh on every call?</p>
+<div class="why"><p>The <code>alloc</code> starts at zero on every call, so each call adds 6. The buffer keeps what it has: 6, 12, 18. This is <code>r_steps_alloc_fresh</code>.</p></div>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">You can't see the loss curve, only the first loss: 2.516. Is that a plausible start for a GPT with 12 tokens?</p>
+<div class="opts">
+<button data-k="a">No, it should be near 12</button>
+<button data-k="b">No, it should be near 0</button>
+<button data-k="c">Yes, it is close to log 12</button>
+</div>
+<p class="hint">Lesson 11.3: the loss when all 12 logits are equal.</p>
+<div class="why"><p>Random weights know nothing, so the odds are about 1 in 12 each, and <code>-log(1/12)</code> is 2.48. A start far from that means a wrong softmax, wrong targets or a missing average.</p></div>
+</div>
+
+<div class="prose">
+<h2>What you are building</h2>
+<p>The commands are the ones you have. The contract is <a href="../../spec/uir-week11.md">spec/uir-week11.md</a>. If this page and the spec disagree, the spec wins.</p>
+<ul>
+<li><code>compile FILE</code> takes no new programs.</li>
+<li><code>compile render FILE</code> must print a kernel that may be called many times in a row. A test header <code># steps: N</code> asks for N calls.</li>
+<li><code>compile render-cuda FILE</code> has no tests this week.</li>
+</ul>
+<p>The suite has 48 tests. 30 are run tests: 4 named <code>rejected_</code>, 3 named <code>mismatch_</code> and 23 that must MATCH. 18 are render tests: 8 small pieces of the model, 6 named <code>r_steps_</code>, and 4 named <code>gpt_</code>, which run the whole model.</p>
+</div>
+
+<details class="toggle">
+<summary>The command-line contract for week 11, with the rules a kernel called many times must keep</summary>
+<div class="tablewrap"><table>
+<thead><tr><th>what</th><th>on every call</th></tr></thead>
+<tbody>
+<tr><td>a buffer</td><td>Keeps what the last call left. Its data list or <code>url=</code> file is only its contents before call 1. Never print it into the kernel as constants.</td></tr>
+<tr><td>an <code>alloc</code></td><td>Starts at zero.</td></tr>
+<tr><td>memory your compiler makes</td><td>Accumulators for <code>reduce</code> and the memory behind a <code>stage</code> are fresh.</td></tr>
+<tr><td>a load</td><td>Reads the buffer as it is on this call.</td></tr>
+</tbody></table></div>
+</details>
+
+<details class="toggle">
+<summary>How each kind of test is graded this week</summary>
+<div class="prose">
+<ul>
+<li><b>Run tests</b> are one small piece each: a softmax, a mask, a batch of matmuls, a cache row, a gradient. No test calls your compiler more than once.</li>
+<li><b>Bit tests</b> (<code># render</code>) build your C with the harness of earlier weeks, call <code>kernel</code> <code># steps:</code> times and compare every buffer with the interpreter, bit for bit. <code>gpt_decode_47_85</code> and <code>gpt_decode_9_3</code> are bit tests of 8 calls.</li>
+<li><b>Threshold tests</b> (<code># render check:</code>) only look at one slot after the last call. <code>gpt_answer</code> must get 990 of 1000 held-out sums right in 10 calls. <code>gpt_train</code> must get 60 of the last batch's 64 right after 400.</li>
+<li>Each render test has limits in its header: <code># time:</code> in seconds for the render, the C compile and the kernel, each on its own, and <code># max_bytes:</code> for the size of your C.</li>
+</ul>
+</div>
+</details>
+
+<div class="prose">
+<h2>Run it before you change anything</h2>
+<p><code>YOURS</code> is your compiler's path in quotes, as in every lab. Start with the reference, to check that the files are in place:</p>
+<pre><code>python tools/test.py --compiler "python _reference/uirc.py --week=10" --week 11 --skip gpt_train</code></pre>
+<p>It ends with <code>47 / 47 passed</code>. That reference is a finished week 10 compiler and nothing more. Now yours:</p>
+<pre><code>python tools/test.py --compiler YOURS --week 11 --skip gpt_train</code></pre>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">Guess first. Your compiler passed everything through week 10. Where is it most likely to fail?</p>
+<div class="opts">
+<button data-k="a">In the run tests, on new ops</button>
+<button data-k="b">In the render tests, on size, speed, memory or the second call</button>
+<button data-k="c">In the <code>rejected_</code> tests</button>
+</div>
+<p class="hint">What is new this week? Not the language.</p>
+<div class="why"><p>There are no new ops and no new rules, so most of the suite should pass as it stands. What earlier weeks never asked is to be called twice, and to keep 92 arrays of a real model in one kernel.</p></div>
+</div>
+
+<div class="note">
+<span class="label">Checkpoint</span>
+<p>A checkpoint lists what to add to <code>python tools/test.py --compiler YOURS --week 11</code>, and the last line you should see. Work down this list, and stop at the first one that is short:</p>
+<pre><code>-k run/rejected  4 / 4 passed
+-k mismatch_     3 / 3 passed
+-k run/          30 / 30 passed
+-k r_steps_      6 / 6 passed
+-k render/r_     14 / 14 passed
+-k gpt_decode    2 / 2 passed
+-k gpt_answer    1 / 1 passed
+-k gpt_train     1 / 1 passed</code></pre>
+<p>The whole week ends with <code>48 / 48 passed</code>. With the reference, <code>gpt_train</code> takes about 40 seconds on the laptop we tried, and the rest a few seconds.</p>
+</div>
+
+<div class="prose">
+<h2>When something fails</h2>
+<p>Add <code>-v</code> and read the message. The first two rows are bugs we planted in the reference's C, with what the grader then said. The rest are usual causes to check first.</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>the message or the pattern</th><th>the bug</th></tr></thead>
+<tbody>
+<tr><td><code>r_steps_alloc_fresh</code> alone fails, with <code>expected 18, your kernel left 36</code></td><td>The array for the <code>alloc</code> is <code>static</code>, so it is zeroed once and not on every call. The 36 is 6 + 12 + 18: each call adds onto the last one's total. Look at your <code>reduce</code> accumulators too.</td></tr>
+<tr><td>All six <code>r_steps_</code> tests fail: <code>r_steps_counter</code> leaves 1 of 5, <code>r_steps_cache</code> never fills row 1, <code>gpt_answer</code> counts 100</td><td>The first load of a buffer is treated as a constant. Your compiler remembers the contents the program gave the buffer and prints them into the kernel. A load must read the buffer.</td></tr>
+<tr><td>A kernel crash with exit <code>3221225725</code> (Windows), or <code>-11</code> (Linux and macOS), and only in the <code>gpt_</code> tests</td><td>Too many big local arrays. All together they live on the stack. The grader gives a kernel 64 MB of it on Windows, and elsewhere you get the system's, usually 8 MB. The reference's <code>gpt_train</code> uses 2,017,504 bytes.</td></tr>
+<tr><td>A kernel crash, and the message says <code>undefined behavior</code>, in a small test too</td><td>An offset the C got wrong, or an i32 that overflowed. Compare your C with the reference's, as in the <a href="../resources/debugging.html">debugging guide</a>.</td></tr>
+<tr><td><code>rendered C is N bytes; the limit is M</code></td><td>Some loop is written out instead of looped, or every use of a value prints it again. Limits to beat: the reference prints 169,800 bytes of 400,000 for <code>gpt_train</code>, and 57,811 of 120,000 for <code>r_attention_grad</code>.</td></tr>
+<tr><td><code>your kernel didn't finish in 300s</code></td><td>A <code>stage</code> is missing or ignored, so a value is worked out again inside every loop that reads it. Check the stages inside the gradient first: a gradient passes through a <code>stage</code> as another <code>stage</code> (lesson 6.4).</td></tr>
+<tr><td><code>render exited 1</code> or times out on <code>gpt_train</code></td><td>Your compiler walks the same shared node again and again, and the time doubles with each level. Give each node one name, once. A <code>RecursionError</code> or a stack overflow in your compiler means a walk that recurses once per node in a long chain.</td></tr>
+<tr><td><code>gpt_decode_*</code> alone fails, and the first wrong slot is the cache</td><td>A store into part of a buffer and a load of the whole one afterward are in the wrong order, or the view's offset is lost. Fix <code>r_steps_cache</code> first: it is the same thing with 3 rows of 2.</td></tr>
+<tr><td>Bits differ only in the last digits</td><td>An order changed. A <code>reduce</code> adds left to right, starting from its first element.</td></tr>
+</tbody></table></div>
+
+<div class="quiz" data-answer="b">
+<p class="q">Your C for a <code>reduce</code> starts with <code>static float acc = 0.0f;</code> and then adds into <code>acc</code>. With <code># steps: 1</code> the answer is right. What happens on call 2?</p>
+<div class="opts">
+<button data-k="a">It is right again, because <code>= 0.0f</code> runs at the start of the kernel</button>
+<button data-k="b">Call 2 adds onto call 1's sum</button>
+<button data-k="c">The C compiler refuses it</button>
+</div>
+<p class="hint">Lesson 11.4: when does a <code>static</code> variable get its first value?</p>
+<div class="why"><p>It gets its value once, when the program starts. <code>static</code> itself is fine if every element is written before it is read. The bug is trusting it to be zero on every call.</p></div>
+</div>
+
+<details class="toggle">
+<summary>Three ways to spend less stack, for when a gpt_ kernel crashes</summary>
+<div class="prose">
+<p>When you build a program yourself on Windows, the stack is often only 1 or 2 MB. Add <code>-Wl,--stack,67108864</code> to the command with a MinGW-w64 compiler, or <code>-Wl,/STACK:67108864</code> with a clang that uses the Visual Studio tools.</p>
+<ul>
+<li>Put a stage's array in its own <code>{ }</code> block with the loops that use it, when nothing after the block reads it. The space comes back.</li>
+<li>Reuse: two stages that are never alive at the same time can share an array. Keep the larger size.</li>
+<li>Make a big array <code>static</code>, and zero or fill it on every call. Not inside a thread body, where each thread needs its own.</li>
+</ul>
+</div>
+</details>
+
+<details class="toggle">
+<summary>Every test, and where to read about it</summary>
+<div class="prose">
+<p>The <a href="../resources/tests-week11.html">week 11 test guide</a> says what each test checks and which planted bugs fail it. The <a href="../resources/week11.html">week 11 study guide</a> has a cheat sheet.</p>
+<pre><code>python tools/test.py --compiler YOURS --week 11
+python tools/test.py --compiler YOURS --week 11 -k r_steps_ -v
+python tools/test.py --compiler YOURS --week 11 -k gpt_train -v</code></pre>
+<p>Pass <span class="only-ocaml">the built executable, not <code>dune exec</code>.</span><span class="only-python">the same wrapper script as in week 1.</span></p>
+</div>
+</details>
+
+<div class="note">
+<span class="label">Checkpoint</span>
+<p>Now run weeks 1 to 10 again, one <code>--week</code> at a time, leaving out the slow tests as before: <code>--skip mnist</code> for week 6 and <code>--skip render/s_</code> for weeks 7 to 9. Weeks 2 to 10 pass everything, and <code>--week 1</code> says <code>272 / 282 passed</code>, as before. A fix for week 11 is a good way to break week 4, so do this before you commit.</p>
+</div>
+
+<div class="prose">
+<h2>The project: write the program that writes the GPT</h2>
+<p>The course's GPT training program is 227 lines of <code>.uir</code> with its buffers, and nobody typed them. <code>tools/gpt.py</code> printed them. Yours will too. Write a <b>program generator</b>, a program whose output is another program, in <span class="only-python">Python</span><span class="only-ocaml">OCaml</span>, in your own compiler repo. It uses no library and needs no GPU. Read <code>tools/gpt.py</code> when you are stuck, but write yours first: each part is a lesson you already did.</p>
+<p>Set up a folder with the data the course uses:</p>
+<pre><code>mkdir gpt
+cd gpt
+python PATH_TO_COURSE/tools/gpt.py data data</code></pre>
+<p>It holds <code>add-train.i32</code> (9000 problems of 9 tokens), <code>add-held.i32</code> (1000 more) and <code>gpt-start.f32</code> (the random starting weights).</p>
+
+<h3>1. One function that writes a line</h3>
+<p>Keep a list of lines. <code>let(name, rhs)</code> adds <code>%name = rhs</code> and returns <code>%name</code>. The second time a name is used, make it <code>name_1</code>, and then <code>name_2</code>. That is all the state you need, because a line's result is text that the next line uses.</p>
+
+<h3>2. The helpers</h3>
+<p>Write <code>matmul</code> (with a <code>stage</code> behind it), <code>batch_matmul</code>, <code>softmax</code> and <code>one_hot</code> as functions that call <code>let</code>. Try each alone: print a small program ending in one <code>assert</code>, and run your compiler on it. Softmax of <code>1.0 2.0 3.0 4.0</code> must match <code>0.032058604 0.087144315 0.2368828 0.6439142</code>.</p>
+</div>
+
+<div class="quiz" data-fill="640">
+<p class="q">The 9216 weights live in one buffer, in this order: <code>emb</code> 12×32, <code>pos</code> 8×32, then <code>wq</code> 32×32. At which offset does <code>wq</code> start?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">Add up the sizes in front of it.</p>
+<div class="why"><p>384 + 256 = 640. Cut each matrix out of the flat buffer with one <code>shrink</code> and one <code>reshape</code>. The whole list, from the spec: <code>emb 0</code>, <code>pos 384</code>, <code>wq 640</code>, <code>wk 1664</code>, <code>wv 2688</code>, <code>wo 3712</code>, <code>wa 4736</code>, <code>wb 6784</code>, <code>wu 8832</code>.</p></div>
+</div>
+
+<div class="prose">
+<h3>3. Forward, loss, gradient, Adam</h3>
+<p>Follow the order of lessons 11.1 to 11.4, and the numbers of section 3 and 4 of the spec. Use these ten buffers, in this order, so that your kernel has the same parameters as the C file below. A buffer with a <code>url=</code> needs its <code>sha256=</code> too. The command in step 5 prints one, with the file's name changed:</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>slot</th><th>buffer</th><th>elements</th><th>starts as</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>the problems, i32</td><td>81000</td><td>file <code>data/add-train.i32</code></td></tr>
+<tr><td>1</td><td>the weights, f32</td><td>9216</td><td>file <code>data/gpt-start.f32</code></td></tr>
+<tr><td>2, 3</td><td>running mean, running square, f32</td><td>9216 each</td><td>0</td></tr>
+<tr><td>4</td><td>step counter, i32</td><td>1</td><td>0</td></tr>
+<tr><td>5</td><td>powers of 0.9 and 0.99, f32</td><td>2</td><td>1.0 1.0</td></tr>
+<tr><td>6, 7</td><td>loss, f32, and how many of 64 were right, i32</td><td>1 each</td><td>0</td></tr>
+<tr><td>8</td><td>classes, i32</td><td>12</td><td>0 to 11</td></tr>
+<tr><td>9</td><td>mask, f32</td><td>64</td><td>0.0 and -1e9</td></tr>
+</tbody></table></div>
+<p class="prose">To count the sums that are all right, make 1 where a place's right token has the largest logit and 0 elsewhere. Reshape that to <code>[64 3]</code>, multiply each row's three with <code>reduce op=mul</code>, and add up the 64.</p>
+
+<div class="quiz" data-answer="c">
+<p class="q">You forgot the <code>stage</code> behind <code>gradient</code>, and the lines that use it read it three times in all. What is the first sign?</p>
+<div class="opts">
+<button data-k="a">REJECTED</button>
+<button data-k="b">A wrong loss on call 1</button>
+<button data-k="c">The C gets much bigger, or the kernel much slower</button>
+</div>
+<p class="hint">Lesson 4.4: what does <code>stage</code> change, and what does it never change?</p>
+<div class="why"><p>A <code>stage</code> changes how often a value is worked out, never the value. The gradient goes into <code>mom</code>, into <code>var</code> and from there into the weights. Worked out again each time, the whole backward pass runs again.</p></div>
+</div>
+
+<div class="prose">
+<h3>4. A main to call it 400 times</h3>
+<p>Print your program into <code>train.uir</code>, render it with your compiler, and put this file next to it as <code>train.c</code>:</p>
+</div>
+
+<details class="toggle">
+<summary>train.c, to copy</summary>
+<pre><code>#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+
+void kernel(int32_t *, float *, float *, float *, int32_t *, float *, float *, int32_t *, int32_t *, float *);
+
+static int32_t prob[81000], step[1], right[1], cls[12];
+static float w[9216], mom[9216], var[9216], pows[2] = {1, 1}, loss[1], mask[64];
+
+static void fill(const char *name, void *p, size_t n) {
+  FILE *f = fopen(name, "rb");
+  if (f) { if (fread(p, 4, n, f) != n) puts("short file"); fclose(f); }
+  else puts("no such file");
+}
+
+int main(void) {
+  fill("data/add-train.i32", prob, 81000);
+  fill("data/gpt-start.f32", w, 9216);
+  for (int i = 0; i &lt; 12; i++) cls[i] = i;
+  for (int i = 0; i &lt; 64; i++) mask[i] = i % 8 &lt;= i / 8 ? 0.0f : -1e9f;
+  for (int n = 1; n &lt;= 400; n++) {
+    kernel(prob, w, mom, var, step, pows, loss, right, cls, mask);
+    if (n == 1 || n % 50 == 0) printf("call %d  loss %.3f  right %d\n", n, loss[0], right[0]);
+  }
+  FILE *f = fopen("data/mine.f32", "wb");
+  fwrite(w, 4, 9216, f);
+  fclose(f);
+}</code></pre>
+</details>
+
+<div class="prose">
+<pre><code>YOURS render train.uir &gt; kernel.c
+clang -std=c11 -O2 -ffp-contract=off train.c kernel.c -o train -lm
+./train</code></pre>
+<p>Type <code>gcc</code> for <code>clang</code> if that is what you have. In Windows PowerShell, end the first line with <code>| Out-File -Encoding ascii kernel.c</code> in place of the arrow, and run <code>.\train</code>. Do the same for <code>train.uir</code> and <code>ask_kernel.c</code>: write <code>| Out-File -Encoding ascii NAME</code> for every <code>&gt; NAME</code>. If the program stops without printing anything, the stack is too small. Add the flag from "Three ways to spend less stack" above.</p>
+</div>
+
+<div class="note">
+<span class="label">Checkpoint</span>
+<p>With the course's data, weights and the model of the spec, the reference prints this. It takes about 28 seconds:</p>
+<pre><code>call 1  loss 2.516  right 0
+call 50  loss 1.538  right 0
+call 100  loss 1.349  right 1
+call 150  loss 0.329  right 47
+call 200  loss 0.118  right 60
+call 250  loss 0.050  right 63
+call 300  loss 0.018  right 64
+call 350  loss 0.010  right 64
+call 400  loss 0.009  right 64</code></pre>
+<p>If your program does the same ops in the same order, these are your numbers too, and <code>data/mine.f32</code> is the same file as <code>tests/week11/render/data/gpt-trained.f32</code>, bit for bit. If you add in another order the last digits may differ. The shape should not.</p>
+</div>
+
+<div class="prose">
+<p>When the first line is right and the rest is not, the forward pass is fine: look at the gradient and Adam. When the first line is wrong, print the model in pieces. Attention with one head and one place is arithmetic you can do by hand.</p>
+
+<h3>5. Ask it something</h3>
+<p>Now use your own weights. Copy <code>tests/week11/render/gpt_decode_47_85.uir</code> into your folder as <code>ask.uir</code>. Change nothing but the <code>url=</code>, to <code>data/mine.f32</code>, and the <code>sha256=</code>, to what this prints. Then render it:</p>
+<pre><code>python -c "import hashlib;print(hashlib.sha256(open('data/mine.f32','rb').read()).hexdigest())"
+YOURS render ask.uir &gt; ask_kernel.c
+clang -std=c11 -O2 -ffp-contract=off ask.c ask_kernel.c -o ask -lm
+./ask 47 85</code></pre>
+</div>
+
+<details class="toggle">
+<summary>ask.c, to copy. It reads two numbers from 0 to 99 and calls the kernel 8 times</summary>
+<pre><code>#include &lt;stdint.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+
+void kernel(float *, int32_t *, int32_t *, float *, float *, int32_t *, int32_t *);
+
+static float w[9216], kc[256], vc[256];
+static int32_t toks[9], place[1], cls[12], seat[8];
+
+int main(int argc, char **argv) {
+  if (argc &lt; 3) return 1;
+  int a = atoi(argv[1]), b = atoi(argv[2]);
+  FILE *f = fopen("data/mine.f32", "rb");
+  if (!f || fread(w, 4, 9216, f) != 9216) return 1;
+  fclose(f);
+  for (int i = 0; i &lt; 12; i++) cls[i] = i;
+  for (int i = 0; i &lt; 8; i++) seat[i] = i;
+  int32_t sum[6] = {a / 10, a % 10, 10, b / 10, b % 10, 11};
+  for (int i = 0; i &lt; 6; i++) toks[i] = sum[i];
+  for (int n = 0; n &lt; 8; n++) kernel(w, toks, place, kc, vc, cls, seat);
+  printf("%d + %d = %d\n", a, b, toks[6] + 10 * toks[7] + 100 * toks[8]);
+}</code></pre>
+</details>
+
+<div class="note">
+<span class="label">Checkpoint</span>
+<pre><code>47 + 85 = 132
+9 + 3 = 12
+99 + 99 = 198</code></pre>
+<p>Your generator wrote the training program, your compiler wrote the C, your C trained the weights, and your C reads them back to answer.</p>
+</div>
+
+<div class="prose">
+<h3>6. Change one thing</h3>
+<p>Now the program is yours. Change one thing in the generator, train again, and compare with the table above. Guess before each run. Here are two we ran with the reference.</p>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">Guess first. Write the answer's digits the usual way, hundreds first, and change nothing else. After 400 calls, the reference has how many of the last batch's 64 sums right?</p>
+<div class="opts">
+<button data-k="a">0</button>
+<button data-k="b">64, as before</button>
+<button data-k="c">59, with a loss of 0.104 in place of 0.009</button>
+</div>
+<p class="hint">Lesson 11.1: writing the ones first lets the model carry as it goes.</p>
+<div class="why"><p>59. The hundreds digit now depends on every carry at once, and the model has to work all of it out before it writes the first digit. It still learns, but slower: at call 200, 32 were right, not 60. One model and one change is a small experiment, not a law.</p></div>
+</div>
+
+<div class="quiz" data-answer="a">
+<p class="q">Next, leave the position table out of the sum (add zeros instead of <code>pos</code>). After 400 calls, how many of 64 are right?</p>
+<div class="opts">
+<button data-k="a">3</button>
+<button data-k="b">40</button>
+<button data-k="c">64</button>
+</div>
+<p class="hint">Without positions, can the model tell the 4 of 47 from the 8 of 85?</p>
+<div class="why"><p>3. A place sees only which tokens came before it, not in which places. 47 + 85 and 74 + 85 have the same tokens and different answers, 132 and 159, and only the place tells tens from ones.</p></div>
+</div>
+
+<div class="prose">
+<p>Others to try: half the batch, one head, more calls, sums of three digits. Write each result down with the program that made it. Those notes are the start of <a href="../resources/final-project.html">your final project</a>.</p>
+
+<h2>Write 5 tests of your own</h2>
+<p>Put 5 tests in <code>&lt;your compiler repo&gt;/tests/week11/</code>, each aimed at a rule someone will get wrong. At least two should use <code># steps:</code>. This one, <code>r_steps_fibonacci.uir</code>, leaves 55 and 89 after ten calls only if both loads see the values from before the call's stores:</p>
+<pre><code># render
+# steps: 10
+%p  = buffer 1 [0] dtype=i32 slot=0
+%q  = buffer 1 [1] dtype=i32 slot=1
+%a  = load %p
+%b  = load %q
+%c  = add %a %b
+%sp = store %p %b
+%p1 = after %p %sp
+%sq = store %q %c
+%q1 = after %q %sq</code></pre>
+<p>Check your tests against the oracle:</p>
+<pre><code>python tools/test.py --check-tests &lt;your compiler repo&gt;/tests/week11 --week 11</code></pre>
+<p>With only that file there, it prints <code>1 / 1 tests agree with the oracle</code>.</p>
+</div>
+
+<details class="toggle">
+<summary>Good targets for your tests</summary>
+<div class="prose">
+<p>A cache that wraps around on the call after the last row. A counter that a <code>mod</code> sends back to 0. Two allocs in one kernel, one of them read before it is written. A running mean of the running mean. A <code>where</code> that keeps the old token. A loss whose logits are all equal.</p>
+</div>
+</details>
+
+<details class="toggle">
+<summary>A checklist to tick off before you call the lab done</summary>
+
+<ul class="checklist" id="checklist">
+<li><label><input type="checkbox" data-k="run"><span>All 30 run tests pass</span></label></li>
+<li><label><input type="checkbox" data-k="steps"><span>All 6 <code>r_steps_</code> tests pass: buffers keep their contents, and everything else is fresh</span></label></li>
+<li><label><input type="checkbox" data-k="small"><span>The other 8 small render tests pass inside their byte limits</span></label></li>
+<li><label><input type="checkbox" data-k="decode"><span><code>gpt_decode_47_85</code> and <code>gpt_decode_9_3</code> match bit for bit</span></label></li>
+<li><label><input type="checkbox" data-k="gpt"><span><code>gpt_answer</code> reaches 990 and <code>gpt_train</code> reaches 60</span></label></li>
+<li><label><input type="checkbox" data-k="old"><span>Weeks 2 to 10 pass everything, and week 1 says 272 / 282 with the same ten failures as before</span></label></li>
+<li><label><input type="checkbox" data-k="gen"><span>My own generator prints the training program, and its loss falls</span></label></li>
+<li><label><input type="checkbox" data-k="ask"><span>My own weights answer a sum I typed</span></label></li>
+<li><label><input type="checkbox" data-k="change"><span>I changed one thing, guessed first, and wrote down what happened</span></label></li>
+<li><label><input type="checkbox" data-k="mine"><span>5 week 11 tests of my own, passing <code>--check-tests</code></span></label></li>
+</ul>
+</details>
+
+<div class="key">
+<span class="label">The AI policy, still</span>
+<p>An AI assistant may <strong>explain concepts, draw diagrams and help you debug by asking questions</strong>, but must <strong>never write or rewrite compiler code</strong>, and the generator counts. "Why does my loss start at 4 and not 2.5?" is a fine question. "Write my softmax helper" is not.</p>
+</div>
+
+<div class="prose">
+<h2>What you can do now</h2>
+<ul>
+<li>Run and train a real model with C your own compiler printed.</li>
+<li>Tell from the message which of the usual bugs a repeated kernel has.</li>
+<li>Write a program that writes the program, and change the model by changing one line.</li>
+<li>Measure a change before you believe it.</li>
+</ul>
+<p>This is the last lab. Three questions, then a look back, and then <a href="../resources/final-project.html">your final project</a>.</p>
+</div>
+
+<h2>Check yourself</h2>
+<p class="score"></p>
+
+<div class="quiz" data-answer="b">
+<p class="q"><code>r_steps_alloc_fresh</code> should leave 18, and your kernel leaves 6. Each of 3 calls computes 6. What is wrong?</p>
+<div class="opts">
+<button data-k="a">The <code>alloc</code> is <code>static</code></button>
+<button data-k="b">The buffer's load reads the program's first contents instead of the buffer as it is now</button>
+<button data-k="c">The kernel is only called once</button>
+</div>
+<p class="hint">The <code>static</code> bug leaves more than 18. This one leaves one call's worth.</p>
+<div class="why"><p>Every call adds 6 to the 0 that the program started with, and stores 6. The <code>static</code> bug gives 36. The grader always calls the kernel the number of times the header asks for.</p></div>
+</div>
+
+<div class="quiz" data-fill="32">
+<p class="q">Your training kernel keeps <code>float a1[8192]</code> fresh on every call. How many KB of stack does that array use?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">4 bytes each, and 1024 bytes to a KB.</p>
+<div class="why"><p>8192 × 4 = 32,768 bytes, 32 KB. The reference's training kernel has 92 arrays and needs about 2 MB for all of them.</p></div>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">The loss falls for 100 calls and then stays at 1.35 forever, and 1 sum of 64 is right. Which is the least likely cause?</p>
+<div class="opts">
+<button data-k="a">The learning rate falls to 0 far too early</button>
+<button data-k="b">The gradient of one matrix is missing, so it never moves</button>
+<button data-k="c">The problems are shuffled</button>
+</div>
+<p class="hint">Which of these is part of the plan?</p>
+<div class="why"><p>(c): the problems are always shuffled, and the reference's loss falls to 0.009 anyway. A stuck loss near 1.35 is what the reference has at call 100, so something stopped learning there: check that every matrix gets a gradient, and that <code>lr</code> reaches 0 only at call 400.</p></div>
+</div>
+
+<div class="key">
+<span class="label">What you have built</span>
+<p>You began with a ten-line interpreter. After eleven weeks you have a compiler that trains a GPT and writes an answer, and you wrote every line of it.</p>
+</div>
+
+<div class="prose">
+<ol>
+<li><strong>Week 1.</strong> UOps, an interpreter, rewrites and symbolic simplification.</li>
+<li><strong>Week 2.</strong> Buffers, loads and stores, bounds proofs, and C.</li>
+<li><strong>Week 3.</strong> Loops, and a GEMM and a convolution written by hand.</li>
+<li><strong>Week 4.</strong> Rangeify: whole-tensor ops turned into fused loops.</li>
+<li><strong>Week 5.</strong> Shapes of any rank, and reshape, permute, pad, shrink and expand.</li>
+<li><strong>Week 6.</strong> Gradients, and a network trained on MNIST.</li>
+<li><strong>Week 7.</strong> Fast C: tiles, upcast and every core of the CPU.</li>
+<li><strong>Week 8.</strong> GPU kernels with blocks, threads and shared memory.</li>
+<li><strong>Week 9.</strong> Registers, <code>i8</code> tensor cores, convolutions and flash attention.</li>
+<li><strong>Week 10.</strong> One program on several GPUs, with each one sent only what it needs.</li>
+<li><strong>Week 11.</strong> A GPT: attention, training over hundreds of calls, and answers one token at a time.</li>
+</ol>
+<p>All of it is one language and one compiler, and the same file that checked <code>add</code> in week 1 checks the model now. What is left is a thing nobody has asked you for yet: <a href="../resources/final-project.html">your final project</a>.</p>
+</div>
+
+<nav class="pager"></nav>
+</main>
+<script src="../assets/course.js?v=3ff7505e97"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const KEY = 'cc-week11-checklist'; let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch {}
+  document.querySelectorAll('#checklist input').forEach(b => {
+    b.checked = !!saved[b.dataset.k];
+    b.onchange = () => { saved[b.dataset.k] = b.checked; try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
+  });
+});
+</script>
+</body>
+</html>

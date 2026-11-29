@@ -1,0 +1,17 @@
+# two matrix multiplies side by side: the first axis is a batch, the third is summed
+%ab = buffer 12 [1 2 3 4 5 6 7 8 9 10 11 12] dtype=i32 slot=0
+%bb = buffer 8 [1 0 0 1 2 0 1 1] dtype=i32 slot=1
+%al = load %ab
+%A  = reshape %al [2 3 2]
+%bl = load %bb
+%B  = reshape %bl [2 2 2]
+%ar = reshape %A [2 3 2 1]
+%ae = expand %ar [2 3 2 2]
+%br = reshape %B [2 1 2 2]
+%be = expand %br [2 3 2 2]
+%m  = mul %ae %be
+%k  = permute %m [2 0 1 3]
+%y  = reduce %k op=add pop=1
+%flat = reshape %y [12]
+%want = stack 1 2 3 4 5 6 22 8 28 10 34 12
+%t = assert %flat %want

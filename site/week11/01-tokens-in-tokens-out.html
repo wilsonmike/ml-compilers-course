@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tokens in, tokens out</title>
+<!-- seo: written by tools/build_seo.py -->
+<meta name="description" content="This week your compiler runs and trains a small GPT, the kind of model behind a chat assistant. Yours learns to add two-digit numbers. This lesson does the two...">
+<link rel="canonical" href="https://sharpterminal.com/site/week11/01-tokens-in-tokens-out">
+<meta property="og:site_name" content="Sharp Terminal">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Tokens in, tokens out">
+<meta property="og:description" content="This week your compiler runs and trains a small GPT, the kind of model behind a chat assistant. Yours learns to add two-digit numbers. This lesson does the two ends of it: how 47+85= becomes numbers...">
+<meta property="og:url" content="https://sharpterminal.com/site/week11/01-tokens-in-tokens-out">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+<link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- /seo -->
+<link rel="stylesheet" href="../assets/course.css?v=2d7acf080e">
+<style>
+  .tk .grid { display: grid; gap: 3px; max-width: 30rem; }
+  .tk .nine { grid-template-columns: repeat(9, minmax(0, 1fr)); }
+  .tk .lab { font: 0.875rem var(--sans); color: var(--ink-2); margin: var(--s2) 0 var(--s1); }
+  .tk .c { font: 0.875rem var(--mono); text-align: center; min-height: 2.125rem; padding: 6px 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); }
+  .tk .c.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .tk .c.off { color: var(--ink-3); }
+  .tk .cols { display: flex; flex-wrap: wrap; gap: var(--s5); align-items: flex-start; }
+  .tk .four { grid-template-columns: repeat(4, 2.5rem); }
+  .tk .two { grid-template-columns: repeat(2, 3rem); }
+</style>
+</head>
+<body data-crumbs="Week 11|Tokens in, tokens out" data-root="../">
+<main>
+<p class="eyebrow">Week 11 · Lesson 1</p>
+<h1>Tokens in, tokens out</h1>
+<p class="lede">This week your compiler runs and trains a small GPT, the kind of model behind a chat assistant. Yours learns to add two-digit numbers. This lesson does the two ends of it: how <code>47+85=</code> becomes numbers the model can work on, and how the numbers that come out become the answer.</p>
+
+<div class="note">
+<span class="label">Goal</span>
+<p>Turn a sum into tokens, turn tokens into rows of numbers with one <code>matmul</code>, and read an answer out of the model's scores.</p>
+</div>
+
+<div class="note">
+<span class="label">You'll use</span>
+<p>One-hot rows, weights and logits (<a href="../week6/05-data-and-mnist.html">lesson 6.5</a>), <code>matmul</code> (<a href="../week6/02-sugar.html">6.2</a>), <code>reshape</code> and <code>expand</code> (<a href="../week5/02-reshape-permute.html">5.2</a>, <a href="../week5/03-pad-shrink-expand.html">5.3</a>) and <code>reduce op=max</code> (<a href="../week4/02-reduce-expand.html">4.2</a>).</p>
+<p class="only-python">In the exercises: lists, <code>//</code> and <code>%</code>, and <code>for</code> loops (<a href="../learn/py-02-decisions-loops.html">P.2</a>, <a href="../learn/py-03-collections.html">P.3</a>).</p>
+<p class="only-ocaml">In the exercises: <code>/</code> and <code>mod</code> (<a href="../learn/ml-01-first-steps.html">O.1</a>), and lists with recursion (<a href="../learn/ml-03-lists-matching.html">O.3</a>).</p>
+</div>
+
+<div class="prose">
+<p><b>What week 11 is for.</b> There are no new ops this week. The whole model is written with the ops you already built. What changes is that the program is a real one: it learns, it remembers what it learned between calls, and it answers questions it has never seen.</p>
+</div>
+
+<h2>Warm up</h2>
+<p class="prose">Two questions from earlier lessons, from memory. Pulling an idea back out of your head is what makes it stay.</p>
+
+<div class="quiz" data-answer="c">
+<p class="q">There are four classes, numbered 0 to 3. What is the one-hot row for label 2?</p>
+<div class="opts">
+<button data-k="a"><code>0 1 0 0</code></button>
+<button data-k="b"><code>2 2 2 2</code></button>
+<button data-k="c"><code>0 0 1 0</code></button>
+</div>
+<p class="hint">Lesson 6.5: 1.0 in the label's column, 0.0 everywhere else. Columns count from 0.</p>
+<div class="why"><p>Column 2 is the third one. In this lesson the same row does a new job: it picks a row out of a table.</p></div>
+</div>
+
+<div class="quiz" data-fill="512 32|[512 32]|(512, 32)|512,32|512x32|(512,32)">
+<p class="q">What shape is <code>matmul %a %b</code> when <code>%a</code> is <code>[512 12]</code> and <code>%b</code> is <code>[12 32]</code>? Write the sizes separated by a space.</p>
+<div class="fill"><input aria-label="answer"><button class="btn">check</button></div>
+<p class="hint">Lesson 6.2: an <code>M×K</code> times a <code>K×N</code> is <code>M×N</code>.</p>
+<div class="why"><p><code>[512 32]</code>. The 12 is summed away. This exact matmul is the first one in the model.</p></div>
+</div>
+
+<div class="prose">
+<h2>One question, asked again and again</h2>
+<p>A chat assistant seems to write whole paragraphs. Inside, it only ever answers one small question: <b>given everything so far, what comes next?</b> It answers, puts its answer at the end of the text, and asks again. A model that works this way is called a <b>language model</b>. <b>GPT</b> is the name of one family of them.</p>
+<p>Ours works on sums. It reads <code>47+85=</code> and should say what comes next. One piece at a time, until the answer is written.</p>
+<p>The model is arithmetic, so it cannot read a character. Every character first becomes a whole number, called a <b>token</b>. The set of all tokens is the <b>vocabulary</b>. Ours has 12:</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>character</th><th>0 to 9</th><th>+</th><th>=</th></tr></thead>
+<tbody><tr><td>token</td><td>the digit itself</td><td>10</td><td>11</td></tr></tbody>
+</table></div>
+
+<div class="prose">
+<p>So <code>47+85=</code> is the tokens <code>4 7 10 8 5 11</code>. Both numbers always get two digits, so 9 is written <code>09</code>. That way every problem has the same length, and each piece is always in the same place.</p>
+</div>
+
+<div class="quiz" data-fill="0 9 10 0 3 11|[0 9 10 0 3 11]|0,9,10,0,3,11|0, 9, 10, 0, 3, 11">
+<p class="q">Write the six tokens of <code>9+3=</code>, separated by spaces.</p>
+<div class="fill"><input aria-label="answer"><button class="btn">check</button></div>
+<p class="hint">Two digits for each number, so the first two tokens are 0 and 9.</p>
+<div class="why"><p><code>09+03=</code> is <code>0 9 10 0 3 11</code>.</p></div>
+</div>
+
+<div class="prose">
+<h2>Which digit should it write first?</h2>
+<p>The answer to <code>47+85</code> is 132. Three digits, so three tokens. People write the 1 first. The model writes one token at a time and cannot go back to change one.</p>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">You add 47 and 85 on paper, and may write each digit of the answer only when you are sure of it. Which digit can you write first, after looking at the fewest digits of the problem?</p>
+<div class="opts">
+<button data-k="a">The hundreds digit, 1</button>
+<button data-k="b">The ones digit, 2</button>
+<button data-k="c">The tens digit, 3</button>
+</div>
+<p class="hint">Which digit of the answer does not depend on any carry?</p>
+<div class="why"><p>The ones digit. <code>7 + 5 = 12</code>, so it is 2, and you carry 1. The hundreds digit comes last, because every carry has to be known before it.</p></div>
+</div>
+
+<div class="prose">
+<p>So we write answers <b>ones digit first</b>: 132 is <code>2 3 1</code>. Each new digit then needs only the two digits above it and whatever was carried, which is how you learned to add. The whole problem is nine tokens:</p>
+<pre><code>4 7 + 8 5 = 2 3 1      tokens: 4 7 10 8 5 11 2 3 1</code></pre>
+</div>
+
+<div class="quiz" data-fill="4 3 1|[4 3 1]|4,3,1|4, 3, 1">
+<p class="q"><code>76 + 58 = 134</code>. Write the three answer tokens, separated by spaces.</p>
+<div class="fill"><input aria-label="answer"><button class="btn">check</button></div>
+<p class="hint">Ones, then tens, then hundreds.</p>
+<div class="why"><p><code>4 3 1</code>. The same digits as 134, last one first.</p></div>
+</div>
+
+<div class="exercise small" data-ex="w11-01n-tokens" data-ex-py="w11-01n-tokens-py">
+<h3>Turn a sum into nine tokens</h3>
+<p><code>encode a b</code> takes two whole numbers from 0 to 99 and returns the nine tokens of <code>a + b</code> as a list: two digits, 10, two digits, 11, then the sum's three digits, <b>ones digit first</b>. The starter writes the sum hundreds first. Fix that one part.</p>
+</div>
+
+<div class="prose">
+<h2>Every place predicts the next token</h2>
+<p>A <b>place</b> is a position in the row of tokens, counted from 0. The model answers its question at every place at once: having read places 0 to <code>i</code>, what is the token at place <code>i + 1</code>? Step through it, and make the guess in each caption before you press Next.</p>
+</div>
+
+<div class="fig" id="nine" data-title="47 + 85 = 132 as nine tokens"></div>
+
+<div class="quiz" data-answer="a">
+<p class="q">Training does not grade place 0, which reads <code>4</code> and should predict <code>7</code>. Why not?</p>
+<div class="opts">
+<button data-k="a">Nobody could know it: any digit may follow the first one</button>
+<button data-k="b">Place 0 has no weights</button>
+<button data-k="c">The digit 4 is too small to predict from</button>
+</div>
+<p class="hint">If I tell you a problem starts with 4, what is its next digit?</p>
+<div class="why"><p>The problems are picked at random, so the second digit can be anything. Place 1 could learn that <code>+</code> always comes next, and place 4 that <code>=</code> does, but that teaches nothing about adding. So only the answer's tokens are graded, and those are predicted at places 5, 6 and 7.</p></div>
+</div>
+
+<h2>Scores out, then one pick</h2>
+<div class="prose">
+<p>At one place, the model's answer is not a token. It is 12 numbers, one score for each token in the vocabulary. Lesson 6.5 called such scores <b>logits</b>. A bigger logit means the model likes that token more. Here are the logits a trained model gives at place 5 of <code>47+85=</code>, rounded to whole numbers. They come from the trained weights in this week's test data.</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>token</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>+</th><th>=</th></tr></thead>
+<tbody>
+<tr><td>place 5</td><td>12</td><td>27</td><td>34</td><td>27</td><td>11</td><td>-9</td><td>-27</td><td>-36</td><td>-30</td><td>-6</td><td>-39</td><td>-44</td></tr>
+<tr><td>place 6</td><td>-8</td><td>3</td><td>18</td><td>22</td><td>18</td><td>9</td><td>-2</td><td>-12</td><td>-14</td><td>-7</td><td>-31</td><td>-33</td></tr>
+</tbody></table></div>
+
+<div class="quiz" data-fill="3">
+<p class="q">At place 5 the biggest logit is token 2's, so the model's pick is 2, the right ones digit. Which token does it pick at place 6?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">Find the biggest number in the place 6 row, then read the token above it.</p>
+<div class="why"><p>3, the tens digit of 132. Its logit is 22. Notice that <code>+</code> and <code>=</code> score lowest: the model has learned that an answer is made of digits.</p></div>
+</div>
+
+<div class="prose">
+<p>The position of the biggest logit is called the <b>argmax</b>. Your compiler has no argmax op. It has <code>reduce op=max</code>, which gives the biggest value and forgets where it was.</p>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">Guess first. You know the biggest logit is 7.0. Which comparison, done at every place, tells you where it is?</p>
+<div class="opts">
+<button data-k="a">Is this place's number equal to 7?</button>
+<button data-k="b">Is this logit less than 7.0? The place where the answer is no is the one.</button>
+<button data-k="c">Is this logit less than the logit after it?</button>
+</div>
+<p class="hint">Every logit but one is smaller than the biggest.</p>
+<div class="why"><p>Every other logit is less than the biggest. So turn every place where the answer is yes into 0, keep the place number where it is no, and one more max finds it.</p></div>
+</div>
+
+<div class="prose">
+<p>Work it on five logits, <code>0.5 -1.0 7.0 2.0 6.5</code>. <code>%ids</code> holds the place numbers <code>0 1 2 3 4</code>.</p>
+<pre><code>%m  = reduce %x op=max
+%me = expand %m [5]
+%lt = cmplt %x %me
+%z  = expand 0 [5]
+%w  = where %lt %z %ids
+%k  = reduce %w op=max</code></pre>
+<ol>
+<li><strong>Find the biggest.</strong> <code>%m</code> is 7.0, and <code>%me</code> repeats it five times.</li>
+<li><strong>Compare.</strong> <code>%lt</code> is <code>true true false true true</code>.</li>
+<li><strong>Keep the winner's number.</strong> <code>where</code> takes 0 at each true and the place number at each false: <code>0 0 2 0 0</code>.</li>
+<li><strong>Max again.</strong> <code>%k</code> is 2. The biggest logit is at place 2.</li>
+</ol>
+</div>
+
+<div class="exercise small" data-ex="w11-01n-argmax">
+<h3>Find the place of the largest logit</h3>
+<p>Slot 0 holds five logits. Slot 1 should get the place of the largest. The starter keeps the numbers of the wrong places. Repair one line. If two logits tie for largest, the later place wins.</p>
+</div>
+
+<div class="exercise" data-ex="w11-01-read-answer" data-ex-py="w11-01-read-answer-py">
+<h3>Read the answer out of the logits</h3>
+<p>Write <code>read_answer rows</code>. <code>rows</code> is a list of three lists of logits, one for each answer place. Pick the largest in each, taking the later one on a tie. The picks are the ones, tens and hundreds digits, in that order. Return the number they spell.</p>
+</div>
+
+<div class="prose">
+<h2>A token is a name, not an amount</h2>
+<p>Now the front of the model. A token is a whole number and the model multiplies floats, so the shortest program would cast each token to f32 and go on from there. <code>=</code> would come in as 11.0 and <code>+</code> as 10.0.</p>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">What is wrong with feeding the model 11.0 for <code>=</code> and 1.0 for the digit 1?</p>
+<div class="opts">
+<button data-k="a">11.0 does not fit in an f32</button>
+<button data-k="b">Nothing, since the model can undo it</button>
+<button data-k="c">Any weight it meets would treat <code>=</code> as eleven times as much of whatever 1 is</button>
+</div>
+<p class="hint">Is <code>=</code> bigger than <code>+</code>? What does a multiply do with the number?</p>
+<div class="why"><p>Multiplying makes 11.0 count eleven times as much as 1.0. But the 11 is only a name. We could have numbered <code>=</code> as 3 and nothing about sums would have changed. One number per token is also very little to work with.</p></div>
+</div>
+
+<div class="prose">
+<p>The fix is to give each token <b>its own row of numbers</b>, and let training choose them. The rows form a table of weights called the <b>embedding</b>. Ours is <code>emb</code>, with shape <code>[12 32]</code>: one row for each of the 12 tokens, 32 numbers wide. Like any weights, they start random and get better as the model trains. The 32 is called the <b>width</b> of the model, written <code>D</code>.</p>
+<p>So the first step is a lookup: token 4 becomes row 4 of <code>emb</code>, token 11 becomes row 11.</p>
+
+<h2>A lookup is a matmul</h2>
+<p>Guess how to do it with the ops you have. Take a small table with 4 tokens and width 2, and the tokens <code>2 0 3</code>:</p>
+<pre><code>row 0:  1  2
+row 1:  3  4
+row 2:  5  6
+row 3:  7  8</code></pre>
+</div>
+
+<div class="quiz" data-fill="5 6|[5 6]|5,6|5, 6|5.0 6.0">
+<p class="q">Multiply the one-hot row <code>0 0 1 0</code> by this table, as a <code>[1 4]</code> matrix times a <code>[4 2]</code> matrix. What are the two numbers?</p>
+<div class="fill"><input aria-label="answer"><button class="btn">check</button></div>
+<p class="hint">First number: <code>0·1 + 0·3 + 1·5 + 0·7</code>.</p>
+<div class="why"><p><code>5 6</code>, which is row 2. The zeros wipe out every other row and the 1 copies row 2. A one-hot row times a table is a lookup.</p></div>
+</div>
+
+<div class="prose">
+<p>Stack one such row per token and a single <code>matmul</code> looks them all up. Step through it. Say each output row before you press Next.</p>
+</div>
+
+<div class="fig" id="lookup" data-title="Tokens 2 0 3, looked up with one matmul"></div>
+
+<div class="prose">
+<p>In <code>.uir</code>, the one-hot grid is the one from lesson 6.5, with tokens in place of labels:</p>
+<pre><code>%tr = reshape %t [3 1]
+%te = expand %tr [3 4]
+%cr = reshape %c [1 4]
+%ce = expand %cr [3 4]
+%q  = cmpeq %te %ce
+%oh = cast %q dtype=f32
+%xe = matmul %oh %E</code></pre>
+<p>Nothing here is new, and that is the point. <code>matmul</code> already has a gradient, so the table can be trained like any other weights.</p>
+</div>
+
+<details class="toggle">
+<summary>Is all that multiplying by zero wasteful? For when you care about speed</summary>
+<div class="prose">
+<p>Yes. Each token costs 12·32 = 384 multiplies to copy 32 numbers. With 12 tokens it hardly matters next to the rest of the model. Real models have vocabularies of tens of thousands of tokens, and there the work would be huge, so real systems read the row out of memory directly.</p>
+<p>In <code>.uir</code> that direct read would be a <code>load</code> at an offset that comes from memory. Bounds cannot prove such an offset as it stands. It needs a <code>mod</code> or something like it (<a href="../week2/03-bounds.html">lesson 2.3</a>), and you would need a loop over the tokens. The matmul needs neither.</p>
+</div>
+</details>
+
+<details class="toggle">
+<summary>Tokens in real language models, for when you wonder where the words went</summary>
+<div class="prose">
+<p>A model that reads English could use one token per letter, but its rows of tokens would be long. Real models use pieces of words, picked by counting which pieces are common in a lot of text. GPT-2, a well known early model, has a vocabulary of 50,257 tokens. Everything else in this lesson is the same: a token is a number, the number picks a row, and the model outputs one logit per token.</p>
+</div>
+</details>
+
+<div class="prose">
+<h2>Where a token sits matters too</h2>
+<p>One thing got lost. In <code>47+85</code> the first 4 means forty. In <code>74+85</code> the 4 means four. But the lookup gives token 4 the same row wherever it stands.</p>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">The next lesson's step mixes places by adding their rows up, and an exact sum does not care about order. If that is all the model has, which two problems must get the same ones digit?</p>
+<div class="opts">
+<button data-k="a"><code>47+85</code> and <code>47+86</code></button>
+<button data-k="b"><code>47+85</code> and <code>48+75</code></button>
+<button data-k="c"><code>47+85</code> and <code>99+99</code></button>
+</div>
+<p class="hint">Which pair has the same digits, in a different order?</p>
+<div class="why"><p><code>47+85</code> and <code>48+75</code> use the same tokens. Their sums are 132 and 123, so the model would have to get at least one wrong.</p></div>
+</div>
+
+<div class="prose">
+<p>The fix is a second table. <code>pos</code> has one row for each <em>place</em>, 8 rows of 32, also trained. The row for a place is added to the row for its token:</p>
+<pre><code>x[place] = emb[token at that place] + pos[place]</code></pre>
+<p>Now 4 at place 0 and 4 at place 1 are different rows, and the model can learn what each place means.</p>
+<p>How much does it matter? Take the trained model, which answers all 1000 of the problems it never trained on, and leave <code>pos</code> out. It gets 6 of the 1000 right. And it picks the ones digit 3 for both <code>47+85</code> and <code>48+75</code>.</p>
+</div>
+
+<div class="quiz" data-fill="13 24|[13 24]|13,24|13, 24|13.0 24.0">
+<p class="q">In the small table, token 1 has the row <code>3 4</code>. Place 0 has the <code>pos</code> row <code>10 20</code>. What is <code>x[0]</code> when the token at place 0 is 1?</p>
+<div class="fill"><input aria-label="answer"><button class="btn">check</button></div>
+<p class="hint">Add the two rows, number by number.</p>
+<div class="why"><p><code>3 + 10</code> and <code>4 + 20</code>, so <code>13 24</code>. The same token at a place whose row is <code>30 40</code> would be <code>33 44</code>.</p></div>
+</div>
+
+<div class="exercise" data-ex="w11-01-embed">
+<h3>Tokens to rows of numbers</h3>
+<p>Slot 0 holds 3 tokens, each from 0 to 3. Slot 1 holds a <code>[4 2]</code> embedding table and slot 2 a <code>[3 2]</code> table with one row per place. Store <code>emb[token] + pos[place]</code> for the 3 places into slot 3, row by row. The starter loads everything and stores zeros. Write the rest. <code>%c</code> holds <code>0 1 2 3</code>.</p>
+</div>
+
+<div class="prose">
+<h2>The shape of the whole model</h2>
+<p>The model works on a batch of <code>B</code> problems at once, with <code>T = 8</code> places each, width <code>D = 32</code> and a vocabulary of <code>V = 12</code>. You now know the first and last lines of this table. The middle is the next two lessons.</p>
+</div>
+
+<div class="tablewrap"><table>
+<thead><tr><th>step</th><th>shape</th><th>lesson</th></tr></thead>
+<tbody>
+<tr><td>tokens</td><td><code>[B·8]</code>, i32</td><td>this one</td></tr>
+<tr><td>one-hot rows</td><td><code>[B·8 12]</code></td><td>this one</td></tr>
+<tr><td>embed, plus positions</td><td><code>[B 8 32]</code></td><td>this one</td></tr>
+<tr><td>attention: places look at earlier places</td><td><code>[B 8 32]</code></td><td>11.2</td></tr>
+<tr><td>feed forward</td><td><code>[B 8 32]</code></td><td>11.3</td></tr>
+<tr><td>logits, places 5 to 7 only</td><td><code>[3·B 12]</code></td><td>this one, and 11.3</td></tr>
+</tbody></table></div>
+
+<div class="prose">
+<p>The last line is one more <code>matmul</code>: the rows of places 5, 6 and 7 times a weight matrix <code>wu</code> of shape <code>[32 12]</code>. That gives 12 logits for each of the three places.</p>
+</div>
+
+<details class="toggle">
+<summary>The embedding lines of the real program, for when you read <code>gpt_answer.uir</code></summary>
+<div class="prose">
+<p>The program reads 100 problems at a time, so <code>B·8</code> is 800. All 9216 weights live in one buffer, and each table is a piece of it, cut out with <code>shrink</code>. <code>emb</code> is the first 384 numbers and <code>pos</code> the next 256.</p>
+<pre><code>%embv    = shrink %flat 0 [384]
+%emb     = reshape %embv [12 32]
+%posv    = shrink %flat 384 [256]
+%pos     = reshape %posv [8 32]
+...
+%ohir    = reshape %idst [800 1]
+%ohi     = expand %ohir [800 12]
+%ohcr    = reshape %classes [1 12]
+%ohc     = expand %ohcr [800 12]
+%ohq     = cmpeq %ohi %ohc
+%oh      = cast %ohq dtype=f32
+%xem     = matmul %oh %emb
+%xe      = stage %xem
+%xb      = reshape %xe [100 8 32]
+%psr     = reshape %pos [1 8 32]
+%ps      = expand %psr [100 8 32]
+%xp      = add %xb %ps</code></pre>
+<p>The positions are the same for every problem in the batch, so <code>expand</code> repeats the <code>[1 8 32]</code> table 100 times along the batch axis.</p>
+</div>
+</details>
+
+<div class="prose">
+<h2>What you can do now</h2>
+<ul>
+<li>Say what a language model computes: at each place, a score for every token that could come next.</li>
+<li>Write a sum as nine tokens, with the answer ones digit first, and say why that order is easier.</li>
+<li>Find the argmax with two <code>reduce op=max</code>, a <code>cmplt</code> and a <code>where</code>.</li>
+<li>Look rows up in a table with a one-hot <code>matmul</code>, and add a row for the place.</li>
+</ul>
+</div>
+
+<h2>Check yourself</h2>
+<p class="score"></p>
+
+<div class="quiz" data-fill="640">
+<p class="q">The whole model has 9216 weights. How many of them are in <code>emb</code> (<code>[12 32]</code>) and <code>pos</code> (<code>[8 32]</code>) together?</p>
+<div class="fill"><input aria-label="answer" inputmode="numeric"><button class="btn">check</button></div>
+<p class="hint">12·32 plus 8·32.</p>
+<div class="why"><p><code>384 + 256 = 640</code>. Most of the weights are in the steps of the next two lessons.</p></div>
+</div>
+
+<div class="quiz" data-answer="c">
+<p class="q">The table is <code>[4 3]</code>, the tokens are <code>2 0 2</code>, and the loss is the sum of every number looked up. By lesson 6.4's rules, what is the gradient of row 1 of the table?</p>
+<div class="opts">
+<button data-k="a"><code>1 1 1</code></button>
+<button data-k="b"><code>2 2 2</code></button>
+<button data-k="c"><code>0 0 0</code></button>
+</div>
+<p class="hint">Nudge a number in row 1. Does anything in the output move?</p>
+<div class="why"><p>Token 1 never appears, so row 1 is always multiplied by 0. Row 0 gets 1s and row 2, used twice, gets 2s. The week's test <code>grad_embed_rows</code> checks exactly this. Only the rows of tokens that appear are trained by a batch.</p></div>
+</div>
+
+<div class="quiz" data-answer="a">
+<p class="q">Two devices share a batch of 64 problems, 32 each, as in lesson 10.5. Should <code>emb</code> be sharded or replicated?</p>
+<div class="opts">
+<button data-k="a">Replicated: any problem may use any token, so each device needs every row</button>
+<button data-k="b">Sharded: each device takes 6 of the 12 rows</button>
+<button data-k="c">Neither: a table of weights is never copied to a device</button>
+</div>
+<p class="hint">Lesson 10.1 had a lookup table <code>t</code> in the same spot.</p>
+<div class="why"><p>It is the lookup table of lesson 10.1 again. The problems are sharded and the weights are replicated, which is data parallelism.</p></div>
+</div>
+
+<div class="quiz" data-answer="b">
+<p class="q">In the argmax program, why is <code>%lt</code> made with <code>cmplt %x %me</code> and the choices written <code>where %lt %z %ids</code>, zeros first?</p>
+<div class="opts">
+<button data-k="a">Because <code>where</code> always needs its smaller choice first</button>
+<button data-k="b">Because <code>%lt</code> is true at the losers, and <code>where</code> takes its first choice when the condition is true</button>
+<button data-k="c">Because the order of the two choices makes no difference</button>
+</div>
+<p class="hint">Week 1's <code>where c a b</code>: which one do you get when <code>c</code> is true?</p>
+<div class="why"><p>The losers become 0 and the winner keeps its place number, so the last max finds the winner.</p></div>
+</div>
+
+<p class="prose">Next, <a href="02-attention.html">lesson 11.2</a>: the place after <code>=</code> knows only its own row so far. Attention lets it read the digits it has to add.</p>
+
+<nav class="pager"></nav>
+</main>
+<script src="../assets/course.js?v=3ff7505e97"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const { h } = CC;
+  const fig = (id, steps) => CC.stepper(document.getElementById(id), steps, (s, body) => body.append(s.draw()));
+  const cell = (v, on, off) => h('div', { class: 'c' + (on ? ' on' : off ? ' off' : ''), text: String(v) });
+  const part = (label, grid) => h('div', {}, [h('div', { class: 'lab', text: label }), grid]);
+
+  const name = t => t === 10 ? '+' : t === 11 ? '=' : String(t);
+  const encode = (a, b) => { const s = a + b; return [Math.floor(a / 10), a % 10, 10, Math.floor(b / 10), b % 10, 11, s % 10, Math.floor(s / 10) % 10, Math.floor(s / 100)]; };
+  const toks = encode(47, 85);
+  const nine = (vals, on, off) => h('div', { class: 'grid nine' }, vals.map((v, i) => cell(v, on && on(i), off && off(i))));
+  const places = part('place', nine(toks.map((_, i) => i), null, () => true));
+  const row = (label, vals, on, off) => part(label, nine(vals, on, off));
+  const next = i => i < 8 ? name(toks[i + 1]) : '';
+  const picture = (...rows) => h('div', { class: 'tk' }, [places, ...rows]);
+  fig('nine', [
+    { caption: 'The problem as characters, with the answer ones digit first, and the tokens below. How many places does the model need to read to write the whole answer?',
+      draw: () => picture(row('character', toks.map(name)), row('token', toks)) },
+    { caption: 'It reads 8: every token but the last. The last one is never read, only predicted. Place 0 has read just <code>4</code>. What token should it predict?',
+      draw: () => picture(row('token', toks, i => i < 8)) },
+    { caption: 'Each place should predict the token one place later, so the wanted row is the token row moved left by one. Which places can the model possibly get right?',
+      draw: () => picture(row('reads', toks.map((t, i) => i < 8 ? name(t) : ''), null), row('should predict', toks.map((_, i) => next(i)), i => i < 8)) },
+    { caption: 'Place 1 is always followed by <code>+</code> and place 4 by <code>=</code>, which is easy. Places 5, 6 and 7 predict digits of the answer, and only those are graded. Place 5 has just read <code>=</code> and must say 2.',
+      draw: () => picture(row('reads', toks.map((t, i) => i < 8 ? name(t) : '')), row('should predict', toks.map((_, i) => next(i)), i => i >= 5 && i < 8, i => i < 5)) },
+    { caption: 'Place 6 has read the 2 as well. It needs the tens digits 4 and 8 and the carry from <code>7 + 5</code>, and must say 3. Place 7 finishes with 1.',
+      draw: () => picture(row('place 6 has read', toks.map((t, i) => i <= 6 ? name(t) : ''), i => [0, 1, 3, 4].includes(i)), row('should predict', toks.map((_, i) => next(i)), i => i === 6, i => i < 5)) },
+  ]);
+
+  const ids = [2, 0, 3], table = [[1, 2], [3, 4], [5, 6], [7, 8]];
+  const hot = ids.map(t => table.map((_, c) => t === c ? 1 : 0));
+  const out = hot.map(r => [0, 1].map(n => r.reduce((s, x, k) => s + x * table[k][n], 0)));
+  const grid = (cls, rows, on) => h('div', { class: 'grid ' + cls }, rows.flatMap((r, i) => r.map((v, j) => cell(v, on && on(i, j)))));
+  const look = (cur, shown) => h('div', { class: 'tk' }, [h('div', { class: 'cols' }, [
+    part('one-hot rows, [3 4]', grid('four', hot, i => i === cur)),
+    part('table, [4 2]', grid('two', table, i => cur != null && i === ids[cur])),
+    part('output, [3 2]', grid('two', out.map((r, i) => i < shown ? r : ['', '']), i => i === cur)),
+  ])]);
+  fig('lookup', [
+    { caption: 'One one-hot row per token: 2, 0 and 3. The output will have one row per token and the width of the table. Which table row will output row 0 be?', draw: () => look(null, 0) },
+    { caption: 'Token 2: the 1 sits in column 2, so row 2 of the table comes through: <code>5 6</code>. Next is token 0.', draw: () => look(0, 1) },
+    { caption: 'Token 0: row 0 of the table, <code>1 2</code>. Next is token 3.', draw: () => look(1, 2) },
+    { caption: 'Token 3: row 3, <code>7 8</code>. Three lookups, one <code>matmul</code>. Row 1 of the table was not used at all.', draw: () => look(2, 3) },
+  ]);
+});
+</script>
+</body>
+</html>

@@ -57,6 +57,11 @@ const CC = (() => {
       ['week10/01-more-than-one-gpu.html', 'More than one GPU', '10.1'], ['week10/02-device-loops.html', 'Device loops and shards', '10.2'],
       ['week10/03-moving-memory.html', 'Moving memory', '10.3'], ['week10/04-sharded-gemm.html', 'A GEMM on two GPUs', '10.4'],
       ['week10/05-training-on-many.html', 'Training on several GPUs', '10.5'], ['week10/06-lab.html', 'Lab: multiple GPUs', '10.6']] },
+    { title: 'Week 11 · A real model', items: [
+      ['week11/01-tokens-in-tokens-out.html', 'Tokens in, tokens out', '11.1'], ['week11/02-attention.html', 'Attention over the past', '11.2'],
+      ['week11/03-blocks-and-loss.html', 'Blocks, softmax and loss', '11.3'], ['week11/04-training-a-gpt.html', 'Training a GPT', '11.4'],
+      ['week11/05-answering.html', 'Answering one token at a time', '11.5'], ['week11/06-lab.html', 'Lab: a GPT on your compiler', '11.6']] },
+    { title: 'Final project', items: [['resources/final-project.html', 'Your final project', 'F']] },
     { title: 'Learn Python', track: 'python', items: [
       ['learn/py-01-first-steps.html', 'First steps in Python', 'P.1'], ['learn/py-02-decisions-loops.html', 'Decisions, loops and functions', 'P.2'],
       ['learn/py-03-collections.html', 'Lists, dicts and sets', 'P.3'], ['learn/py-04-your-own-types.html', 'Your own types', 'P.4'],
@@ -1462,6 +1467,7 @@ const CC = (() => {
     threads: ['#.#.#.#.#', '.........', '#.#.#.#.#', '.........', '#.#.#.#.#', '.........', '#.#.#.#.#', '.........', '#.#.#.#.#'],
     bolt: ['....###', '...###.', '..###..', '.######', '....##.', '...##..', '..##...', '.##....'],
     gpus: ['###...###', '###...###', '#########', '###...###', '###...###'],
+    neuron: ['##.....##', '##.....##', '..#...#..', '...###...', '...###...', '...###...', '..#...#..', '##.....##', '##.....##'],
     star: ['....#....', '....#....', '...###...', '#########', '.#######.', '..#####..', '.###.###.', '.##...##.', '#.......#'],
     flame: ['...#...', '...##..', '..###..', '.####.#', '.######', '###.###', '##...##', '.#####.'],
     check: ['........#', '.......##', '......##.', '#....##..', '##..##...', '.####....', '..##.....'],
@@ -1479,6 +1485,7 @@ const CC = (() => {
     [8, 'threads', 'First CUDA kernel', 'My compiler', 'speaks CUDA.', 'Blocks, threads and shared memory'],
     [9, 'bolt', 'Flash attention', 'My compiler does', 'flash attention.', 'Tensor cores and fast GEMMs'],
     [10, 'gpus', 'Many GPUs', 'My compiler trains', 'on several GPUs.', 'Shards, device loops and moving memory'],
+    [11, 'neuron', 'Trained a GPT', 'My compiler just', 'trained a GPT.', 'Attention, loss, Adam and decoding'],
   ];
   const bestStreak = () => { const ds = [...new Set(readJSON('cc-days', []))].sort(); let best = 0, run = 0, prev = null;
     for (const d of ds) { run = prev && addDays(1, new Date(prev + 'T12:00')) === d ? run + 1 : 1; best = Math.max(best, run); prev = d; } return best; };
@@ -1491,9 +1498,9 @@ const CC = (() => {
       card: ['I wrote my first', 'interpreter.', () => `Step one of an ML compiler I’m building from scratch, in ${langName()}.`, 0] },
     { id: 'language', g: 'book', n: () => `Learned ${langName()}`, c: () => `Finish the six Learn ${langName()} lessons`, test: () => learnGroup().items.every(i => lessonDone(i[0])) },
     ...LABS.map(([w, g, n, l1, l2, topic]) => ({ id: 'week' + w, g, n, c: `Finish the week ${w} lab`, test: () => lessonDone(LAB(w)), from: LAB(w),
-      card: [l1, l2, () => `${topic}, from scratch in ${langName()}. Week ${w} of 10.`, w] })),
-    { id: 'zero', g: 'star', n: 'Built it from zero', c: 'Finish all ten labs', test: () => LABS.every(([w]) => lessonDone(LAB(w))),
-      card: ['I built an ML compiler', 'from zero.', () => `From add 2 3 to CUDA kernels on several GPUs, in ${langName()}.`, 10] },
+      card: [l1, l2, () => `${topic}, from scratch in ${langName()}. Week ${w} of 11.`, w] })),
+    { id: 'zero', g: 'star', n: 'Built it from zero', c: 'Finish all eleven labs', test: () => LABS.every(([w]) => lessonDone(LAB(w))),
+      card: ['I built an ML compiler', 'from zero.', () => `From add 2 3 to a GPT it trained, in ${langName()}.`, 11] },
     ...[[3, 1], [7, 2], [30, 3]].map(([d, t]) => ({ id: 'streak' + d, g: 'flame', tier: t, n: `${d}-day streak`, c: `Study ${d} days in a row`, test: () => bestStreak() >= d })),
     ...[[25, 1], [100, 2], [300, 3]].map(([q, t]) => ({ id: 'quiz' + q, g: 'check', tier: t, n: `${q} quizzes right`, c: `Get ${q} quiz questions right`, test: () => quizRight() >= q })),
     ...[[10, 1], [50, 2], [150, 3]].map(([x, t]) => ({ id: 'solved' + x, g: 'braces', tier: t, n: `${x} exercises solved`, c: `Solve ${x} exercises`, test: () => solvedCount() >= x })),
@@ -1584,7 +1591,7 @@ const CC = (() => {
     const [l1, l2, sub, done] = b.card, bg = '#09090b', ink = '#ece4c6', ink2 = '#c9c2a8', ink3 = '#8f8a7a', line = 'rgba(236,228,198,.2)';
     const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
     let lamps = '';
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < LABS.length; i++) {
       const x = 92 + i * 46, on = i < done;
       lamps += on ? `<circle cx="${x}" cy="440" r="11" fill="${ink}" opacity=".45" filter="url(#cgl)"/><circle cx="${x}" cy="440" r="8" fill="#fff8dc"/><circle cx="${x - 2.4}" cy="437.4" r="2.4" fill="#fff" opacity=".9"/>`
         : `<circle cx="${x}" cy="440" r="8" fill="none" stroke="${ink}" stroke-opacity=".28" stroke-width="1.5"/><circle cx="${x}" cy="440" r="8" fill="${ink}" opacity=".05"/>`;
@@ -1593,7 +1600,7 @@ const CC = (() => {
     const pick = [b, ...earnedList().filter(x => x !== b && x.card).reverse()].slice(0, 3).reverse();
     const bs = pick.map((x, i) => `<g transform="translate(${1000 - (pick.length - 1 - i) * 132},392) scale(1.2)">${plate(x, true, true)}</g>`).join('');
     const tick = (x, y, dx, dy) => `<path d="M${x} ${y + dy * 18}V${y}H${x + dx * 18}" fill="none" stroke="${ink}" stroke-opacity=".7" stroke-width="2"/>`;
-    const eyebrow = done ? `MILESTONE ${String(done).padStart(2, '0')} / 10` : 'MILESTONE 00 / 10';
+    const eyebrow = done ? `MILESTONE ${String(done).padStart(2, '0')} / ${LABS.length}` : `MILESTONE 00 / ${LABS.length}`;
     return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 630" width="1200" height="630">`
       + `<style>${fontCss}.s{font-family:Geist,-apple-system,'Segoe UI',sans-serif}.m{font-family:'Geist Mono',ui-monospace,Consolas,monospace}</style><defs>`
       + `<linearGradient id="cfade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${bg}" stop-opacity=".97"/><stop offset=".42" stop-color="${bg}" stop-opacity=".82"/><stop offset=".75" stop-color="${bg}" stop-opacity=".3"/><stop offset="1" stop-color="${bg}" stop-opacity=".15"/></linearGradient>`

@@ -1,0 +1,154 @@
+# render
+# steps: 8
+# max_bytes: 60000
+# time: 60
+# the trained GPT writes 47 + 85 one token per call, keeping keys and values in a cache
+%w       = buffer 9216 dtype=f32 slot=0 url=data/gpt-trained.f32 sha256=fe569867ec62ac4c9ed9c303d1a361666cd1656d9670c086c16914076436dd95
+%toks    = buffer 9 [4 7 10 8 5 11 0 0 0] dtype=i32 slot=1
+%place   = buffer 1 dtype=i32 slot=2
+%kcache  = buffer 256 dtype=f32 slot=3
+%vcache  = buffer 256 dtype=f32 slot=4
+%cls     = buffer 12 [0 1 2 3 4 5 6 7 8 9 10 11] dtype=i32 slot=5
+%classes = load %cls
+%seat    = buffer 8 [0 1 2 3 4 5 6 7] dtype=i32 slot=6
+%seats   = load %seat
+%flat    = load %w
+%embv    = shrink %flat 0 [384]
+%emb     = reshape %embv [12 32]
+%posv    = shrink %flat 384 [256]
+%pos     = reshape %posv [8 32]
+%wqv     = shrink %flat 640 [1024]
+%wq      = reshape %wqv [32 32]
+%wkv     = shrink %flat 1664 [1024]
+%wk      = reshape %wkv [32 32]
+%wvv     = shrink %flat 2688 [1024]
+%wv      = reshape %wvv [32 32]
+%wov     = shrink %flat 3712 [1024]
+%wo      = reshape %wov [32 32]
+%wav     = shrink %flat 4736 [2048]
+%wa      = reshape %wav [32 64]
+%wbv     = shrink %flat 6784 [2048]
+%wb      = reshape %wbv [64 32]
+%wuv     = shrink %flat 8832 [384]
+%wu      = reshape %wuv [32 12]
+%rawv    = shrink %place 0 []
+%raw     = load %rawv
+%at      = mod %raw 8
+%tokv    = shrink %toks %at []
+%tok     = load %tokv
+%tok1    = expand %tok [1]
+%ohir    = reshape %tok1 [1 1]
+%ohi     = expand %ohir [1 12]
+%ohcr    = reshape %classes [1 12]
+%ohc     = expand %ohcr [1 12]
+%ohq     = cmpeq %ohi %ohc
+%oh      = cast %ohq dtype=f32
+%ate     = expand %at [8]
+%sq      = cmpeq %seats %ate
+%sc      = cast %sq dtype=f32
+%sh      = reshape %sc [1 8]
+%xem     = matmul %oh %emb
+%xe      = stage %xem
+%xsm     = matmul %sh %pos
+%xs      = stage %xsm
+%xp      = add %xe %xs
+%x       = stage %xp
+%row     = mul %at 32
+%km      = matmul %x %wk
+%k       = stage %km
+%kf      = reshape %k [32]
+%kw      = shrink %kcache %row [32]
+%kst     = store %kw %kf
+%k1      = after %kcache %kst
+%kl      = load %k1
+%kr      = reshape %kl [8 2 16]
+%kp      = permute %kr [1 0 2]
+%vm      = matmul %x %wv
+%v       = stage %vm
+%vf      = reshape %v [32]
+%vw      = shrink %vcache %row [32]
+%vst     = store %vw %vf
+%v1      = after %vcache %vst
+%vl      = load %v1
+%vr      = reshape %vl [8 2 16]
+%vp      = permute %vr [1 0 2]
+%qm      = matmul %x %wq
+%q       = stage %qm
+%qr      = reshape %q [1 2 16]
+%qp      = permute %qr [1 0 2]
+%kt      = permute %kp [0 2 1]
+%dotar   = reshape %qp [2 1 16 1]
+%dota    = expand %dotar [2 1 16 8]
+%dotbr   = reshape %kt [2 1 16 8]
+%dotb    = expand %dotbr [2 1 16 8]
+%dotm    = mul %dota %dotb
+%dotk    = permute %dotm [2 0 1 3]
+%dots    = reduce %dotk op=add pop=1
+%dot     = stage %dots
+%sd      = expand 0.25 [2 1 8]
+%ss      = mul %dot %sd
+%atl     = expand %at [8]
+%late    = cmplt %atl %seats
+%no      = expand -1e9 [8]
+%yes     = expand 0.0 [8]
+%mk      = where %late %no %yes
+%mker    = reshape %mk [1 1 8]
+%mke     = expand %mker [2 1 8]
+%sm      = add %ss %mke
+%attxp   = permute %sm [2 0 1]
+%attx    = reduce %attxp op=max pop=1
+%attd    = detach %attx
+%atttr   = reshape %attd [2 1 1]
+%attt    = expand %atttr [2 1 8]
+%attz    = sub %sm %attt
+%attf    = exp %attz
+%atte    = stage %attf
+%attup   = permute %atte [2 0 1]
+%attu    = reduce %attup op=add pop=1
+%atts    = stage %attu
+%attvr   = reshape %atts [2 1 1]
+%attv    = expand %attvr [2 1 8]
+%attq    = fdiv %atte %attv
+%att     = stage %attq
+%yar     = reshape %att [2 1 8 1]
+%ya      = expand %yar [2 1 8 16]
+%ybr     = reshape %vp [2 1 8 16]
+%yb      = expand %ybr [2 1 8 16]
+%ym      = mul %ya %yb
+%yk      = permute %ym [2 0 1 3]
+%ys      = reduce %yk op=add pop=1
+%y       = stage %ys
+%yp      = permute %y [1 0 2]
+%yf      = reshape %yp [1 32]
+%om      = matmul %yf %wo
+%o       = stage %om
+%xa      = add %x %o
+%x_1     = stage %xa
+%zam     = matmul %x_1 %wa
+%za      = stage %zam
+%z       = relu %za
+%zbm     = matmul %z %wb
+%zb      = stage %zbm
+%xz      = add %x_1 %zb
+%x_2     = stage %xz
+%lgm     = matmul %x_2 %wu
+%lg      = stage %lgm
+%lf      = reshape %lg [12]
+%bm      = reduce %lf op=max
+%best    = stage %bm
+%be      = expand %best [12]
+%less    = cmplt %lf %be
+%zero    = expand 0 [12]
+%ids     = where %less %zero %classes
+%pick    = reduce %ids op=max
+%next    = add %at 1
+%nv      = shrink %toks %next []
+%early   = cmplt %at 5
+%oldt    = load %nv
+%new     = where %early %oldt %pick
+%ts      = store %nv %new
+%toks_1  = after %toks %ts
+%pn      = add %at 1
+%plw     = shrink %place 0 []
+%pls     = store %plw %pn
+%pl1     = after %place %pls

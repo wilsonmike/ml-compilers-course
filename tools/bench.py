@@ -50,7 +50,7 @@ def main():
   print(f"render   {t_render:8.3f} s   ({len(out.encode())} bytes of C)")
   print(f"cc -O2   {t_cc:8.3f} s")
   print(f"kernel   {best:8.4f} s   best of {max(1, a.runs)}, {T.THREADS} hardware threads")
-  print(f"work     {n / 1e9:8.3f} GFLOP")
+  print(f"work     {n / 1e9:8.3f} GFLOP   ({n:,} FLOPs)")
   if best > 0: print(f"speed    {n / best / 1e9:8.3f} GFLOP/s")
 
 if __name__ == '__main__': main()

@@ -35,7 +35,7 @@ def main():
             ('site: html, quizzes, links, scripts', [PY, 'tools/check_site.py']),
             ('week 6 spec matches the oracle', [PY, 'tools/check_spec_w6.py'])]
   for w in weeks:
-    checks.append((f'week {w} tests agree with the oracle', [PY, 'tools/test.py', '--self-check', '--week', str(w), '--jobs', '2'] + ([] if a.full else ['--skip', 'mnist'])))
+    checks.append((f'week {w} tests agree with the oracle', [PY, 'tools/test.py', '--self-check', '--week', str(w), '--jobs', '2'] + ([] if a.full else ['--skip', 'gpt_train' if w == 11 else 'mnist'])))
   ocaml = a.ocaml or (shutil.which('ocaml') and 'ocaml')
   checks.append(('exercises: solutions pass, starters fail', [PY, '_reference/check_exercises.py'] + (['--ocaml', ocaml] if ocaml else ['--skip-lang', 'ocaml'])))
   if a.full: checks.append(('planted bugs are all caught', [PY, '_reference/mutants.py']))

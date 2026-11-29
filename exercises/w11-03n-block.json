@@ -1,0 +1,180 @@
+{
+ "id": "w11-03n-block",
+ "lang": "uir",
+ "mode": "buffers",
+ "out_slot": 3,
+ "title": "Finish the feed-forward block",
+ "starter": "%xb  = buffer 4 dtype=f32 slot=0\n%ab  = buffer 6 dtype=f32 slot=1\n%bb  = buffer 6 dtype=f32 slot=2\n%out = buffer 4 dtype=f32 slot=3\n%xl  = load %xb\n%x   = reshape %xl [2 2]\n%al  = load %ab\n%wa  = reshape %al [2 3]\n%bl  = load %bb\n%wb  = reshape %bl [3 2]\n%h   = matmul %x %wa\n%y   = matmul %h %wb\n%yf  = reshape %y [4]\n%st  = store %out %yf\n%o1  = after %out %st\n",
+ "tests": [
+  {
+   "data": {
+    "0": [
+     2.0,
+     1.0,
+     1.0,
+     3.0
+    ],
+    "1": [
+     1.0,
+     0.0,
+     1.0,
+     0.0,
+     1.0,
+     -1.0
+    ],
+    "2": [
+     1.0,
+     0.0,
+     0.0,
+     1.0,
+     2.0,
+     2.0
+    ]
+   },
+   "sample": true,
+   "expect": "[6.0 4.0 2.0 6.0]"
+  },
+  {
+   "data": {
+    "0": [
+     5.0,
+     -6.0,
+     7.0,
+     8.0
+    ],
+    "1": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "2": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "sample": true,
+   "expect": "[5.0 -6.0 7.0 8.0]"
+  },
+  {
+   "data": {
+    "0": [
+     1.0,
+     1.0,
+     -1.0,
+     -1.0
+    ],
+    "1": [
+     1.0,
+     -1.0,
+     2.0,
+     1.0,
+     -1.0,
+     2.0
+    ],
+    "2": [
+     1.0,
+     2.0,
+     3.0,
+     4.0,
+     5.0,
+     6.0
+    ]
+   },
+   "expect": "[23.0 29.0 5.0 7.0]"
+  },
+  {
+   "data": {
+    "0": [
+     0.0,
+     0.0,
+     4.0,
+     0.0
+    ],
+    "1": [
+     0.5,
+     -0.5,
+     0.25,
+     9.0,
+     9.0,
+     9.0
+    ],
+    "2": [
+     2.0,
+     0.0,
+     2.0,
+     0.0,
+     4.0,
+     1.0
+    ]
+   },
+   "expect": "[0.0 0.0 12.0 1.0]"
+  },
+  {
+   "data": {
+    "0": [
+     -2.0,
+     3.0,
+     0.5,
+     -0.5
+    ],
+    "1": [
+     1.0,
+     2.0,
+     3.0,
+     -1.0,
+     -2.0,
+     -3.0
+    ],
+    "2": [
+     1.0,
+     -1.0,
+     1.0,
+     -1.0,
+     1.0,
+     -1.0
+    ]
+   },
+   "expect": "[-2.0 3.0 6.5 -6.5]"
+  },
+  {
+   "data": {
+    "0": [
+     0.1,
+     0.2,
+     0.3,
+     0.4
+    ],
+    "1": [
+     1.5,
+     -2.0,
+     0.7,
+     0.3,
+     1.0,
+     -0.6
+    ],
+    "2": [
+     0.2,
+     0.4,
+     -0.3,
+     0.8,
+     1.1,
+     -0.9
+    ]
+   },
+   "expect": "[0.1420000046491623 0.2840000092983246 0.4140000343322754 0.628000020980835]"
+  }
+ ],
+ "hints": [
+  "Two things are missing between the two matmuls and the store. One turns negative numbers into 0. The other puts the block's input back in.",
+  "`relu` goes on the hidden numbers: `%r = relu %h`, and the second `matmul` takes `%r`.",
+  "The residual add comes last: `%f = matmul %r %wb`, then `%y = add %x %f`."
+ ],
+ "explain": "The block is `x + relu(x @ wa) @ wb`. Each row is one place, and its two numbers become three hidden numbers, lose their negatives, and come back as two. Adding `x` means that a block whose weights are all zero, as in the second test, passes its input through untouched. Without the `relu` the two matmuls in a row would only be one bigger matmul, and the block could learn nothing that a single matrix could not."
+}

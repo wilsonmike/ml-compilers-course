@@ -1,0 +1,30 @@
+# with the mask the wrong way round, place 0 would share its weight with later places
+%b  = buffer 9 [0.5 2.0 1.0 1.0 0.5 3.0 2.0 1.0 0.0] dtype=f32 slot=0
+%c  = buffer 3 [0 1 2] dtype=i32 slot=1
+%sl = load %b
+%s  = reshape %sl [3 3]
+%ci = load %c
+%ri = reshape %ci [3 1]
+%row = expand %ri [3 3]
+%ki = reshape %ci [1 3]
+%col = expand %ki [3 3]
+%late = cmplt %col %row
+%no = expand -1e9 [3 3]
+%yes = expand 0.0 [3 3]
+%mk = where %late %no %yes
+%sm = add %s %mk
+%pt = permute %sm [1 0]
+%m  = reduce %pt op=max pop=1
+%md = detach %m
+%mr = reshape %md [3 1]
+%me = expand %mr [3 3]
+%z  = sub %sm %me
+%ex = exp %z
+%et = permute %ex [1 0]
+%su = reduce %et op=add pop=1
+%sr = reshape %su [3 1]
+%se = expand %sr [3 3]
+%a  = fdiv %ex %se
+%flat = reshape %a [9]
+%want = stack 1.0 0.0 0.0 0.62245935 0.37754068 0.0 0.66524094 0.24472848 0.09003057
+%t = assert %flat %want
