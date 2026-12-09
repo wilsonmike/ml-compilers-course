@@ -5,7 +5,7 @@
   python tools/check.py --full     # also the MNIST training test (30 s) and the planted-bug run (5 min)
 
 Exit 0 means all of it passed. OCaml exercises are checked when `ocaml` is on PATH, or with
---ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.2 ocaml".
+--ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.5 ocaml".
 """
 import os, sys, time, shutil, hashlib, argparse, subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -58,7 +58,7 @@ def main():
     if rc:
       bad += 1
       print('\n'.join('      ' + l for l in out.splitlines()[-15:]))
-  if not ocaml: print('      (OCaml exercises skipped: no ocaml on PATH. Pass --ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.2 ocaml".)')
+  if not ocaml: print('      (OCaml exercises skipped: no ocaml on PATH. Pass --ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.5 ocaml".)')
   print(f"\n{len(results) - bad} / {len(results)} checks passed in {time.time() - t0:.0f} s")
   sys.exit(1 if bad else 0)
 

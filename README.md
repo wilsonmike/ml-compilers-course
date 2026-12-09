@@ -58,7 +58,7 @@ Every lesson has LeetCode-style exercises in your language, C or .uir. Type in t
 keys, picked under Keys in the sidebar). The same choice turns on keys for the whole site: move between parts and
 lessons, jump to any link, and press `?` for the list. **Run** checks the examples and **Submit** runs the hidden tests, on your machine.
 Python exercises need nothing extra. C needs `clang` or `gcc`, and OCaml exercises need `ocaml` on PATH. Without a
-local OCaml you can use `--ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.2 ocaml"`. The runner only listens on
+local OCaml you can use `--ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.5 ocaml"`. The runner only listens on
 127.0.0.1 and refuses requests from other sites.
 
 The lessons also read fine on the hosted site or straight from disk. There the exercises show their examples, hints

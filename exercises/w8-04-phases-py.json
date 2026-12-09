@@ -2,7 +2,7 @@
   "id": "w8-04-phases-py",
   "lang": "python",
   "title": "Fuse phases into one thread body",
-  "prompt": "<p>In .uir a block's phases are consecutive local loops. In CUDA there's one thread body, and each thread runs every phase in turn, with a barrier between them. Write <code>fuse_phases(phases, names)</code>: for each phase, a line <code>{</code>, a line <code>  int32_t NAME = threadIdx.x;</code>, the phase's statements indented by two spaces, a line <code>}</code>, then a line <code>__syncthreads();</code>.</p>",
+  "prompt": "<p>In .uir a block's phases are consecutive local loops. In CUDA there's one thread body, and each thread runs every phase in turn, with a barrier between them. Write <code>fuse_phases(phases, names)</code>: for each phase, a line <code>{</code>, a line <code>int32_t NAME = threadIdx.x;</code> indented by two spaces, the phase's statements indented the same way, a line <code>}</code>, then a line <code>__syncthreads();</code>.</p>",
   "show": "lambda v: ' | '.join(v)",
   "starter": "def fuse_phases(phases: list[list[str]], names: list[str]) -> list[str]:\n    \"\"\"phases[k]: the C statements of local loop k, which uses the variable names[k].\n    Return the CUDA kernel body: each phase as { int32_t name = threadIdx.x; ...statements } then __syncthreads();\"\"\"\n    out = []\n    for stmts, n in zip(phases, names):\n        out.append(f\"for (int32_t {n} = 0; {n} < blockDim.x; {n}++) {{\")\n        out += [\"  \" + s for s in stmts]\n        out.append(\"}\")\n    return out\n",
   "tests": [

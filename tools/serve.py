@@ -3,7 +3,7 @@
 
   python tools/serve.py                 # http://127.0.0.1:4111
   python tools/serve.py --port 5000
-  python tools/serve.py --ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.2 ocaml"   # no local OCaml
+  python tools/serve.py --ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.5 ocaml"   # no local OCaml
 
 It compiles and runs code you type into the lesson editors, so it only listens on 127.0.0.1 and only
 accepts requests from its own pages (Host check + a custom header that cross-site pages can't send).

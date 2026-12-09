@@ -20,8 +20,8 @@
 <link rel="preload" href="../vendor/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../vendor/fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <!-- /seo -->
-<link rel="stylesheet" href="../assets/course.css?v=9692de687e">
-<script src="../assets/course.js?v=b98e812d84"></script>
+<link rel="stylesheet" href="../assets/course.css?v=d0ffdb3933">
+<script src="../assets/course.js?v=832696b2d6"></script>
 <style>
   .checklist { list-style: none; padding: 0; margin: var(--s4) 0; max-width: var(--col); }
   .checklist li { border-bottom: 1px solid var(--line); }
@@ -259,11 +259,11 @@ python _reference/uirc.py --week=1 FILE...                                 # the
 <h2>Every token, and one table of nodes</h2>
 <p>The real format has hex numbers, bindings that run over two lines and <code>%x=</code> with no space. Replace the line splitter with a real parser, and make it build nodes.</p>
 <ol>
-<li><strong>Cut the text into tokens.</strong> Keep a position <code>i</code> in the text and loop until the end. Skip a space or a line break. At <code>#</code>, skip to the end of the line. At <code>[</code> or <code>]</code>, take that one character. Otherwise take characters up to the next space, <code>[</code>, <code>]</code> or <code>#</code>. If the word starts with <code>%</code> and holds a <code>=</code>, stop right after the <code>=</code>. If the next token after a name is a lone <code>=</code>, join the two into one DEF. Then compare each token with the table in lesson 1.2's reference. A token that fits no row means <code>REJECTED</code>.</li>
+<li><strong>Cut the text into tokens.</strong> Keep a position <code>i</code> in the text and loop until the end. Skip a space or a line break. At <code>#</code>, skip to the end of the line. At <code>[</code> or <code>]</code>, take that one character. Otherwise take characters up to the next space, <code>[</code>, <code>]</code> or <code>#</code>. If the word starts with <code>%</code> and holds a <code>=</code>, stop right after the <code>=</code>. If the next word after a name starts with <code>=</code>, join that <code>=</code> to the name as one DEF, and read the rest of the word, if there is any, as the next token: <code>%a =add 2 3</code> is legal. Then compare each token with the table in lesson 1.2's reference. A token that fits no row means <code>REJECTED</code>.</li>
 <li><strong>Group tokens into bindings.</strong> A name, then an op with its atoms and attributes, or one atom alone. Accept every op in the spec now.</li>
 <li><strong>Build every node in one place.</strong> One function looks in a table keyed on <code>(op, src, arg)</code> first and returns the node that is already there.</li>
 <li><strong>Refuse bad files.</strong> For a broken token, an unknown op, or a name used before its line or defined twice, raise your own error, catch it at the top and print <code>REJECTED</code> and the path.</li>
-<li><strong>Count.</strong> Over 4096 bytes before you parse, or 100 nodes or 300 edges right after, is <code>OVERBUDGET</code>.</li>
+<li><strong>Count.</strong> More than 4096 bytes before you parse, or 100 or more nodes or 300 or more edges right after, is <code>OVERBUDGET</code>.</li>
 </ol>
 </div>
 
@@ -300,6 +300,7 @@ python _reference/uirc.py --week=1 FILE...                                 # the
 </div>
 
 <div class="prose">
+<p>Then make your interpreter compute every op the way the language says:</p>
 <ol>
 <li><strong>Wrap.</strong> After <code>add</code>, <code>mul</code> and <code>shl</code>, keep the low 32 bits and read them as a signed number.</li>
 <li><strong>Floor.</strong> <code>div</code> and <code>mod</code> round down. <code>div x 0</code> is -1 and <code>mod x 0</code> is <code>x</code>.</li>
@@ -531,7 +532,7 @@ python _reference/uirc.py --week=1 FILE...                                 # the
 </div>
 
 <div class="quiz" data-fill="rejected_">
-<p class="q">You wrote a test your compiler should refuse to run. What must its file name start with?</p>
+<p class="q">You wrote a test file with a type error in it, such as <code>add 1 true</code>. What must its file name start with?</p>
 <div class="fill"><input aria-label="your answer" placeholder="prefix"><button class="btn">check</button></div>
 <p class="hint">The expected outcome lives in the file name. There's one prefix per outcome except MATCH.</p>
 <div class="why"><p><code>rejected_</code>. The other prefixes are <code>mismatch_</code> and <code>overbudget_</code>, and a name with none of them expects <code>MATCH</code>.</p></div>

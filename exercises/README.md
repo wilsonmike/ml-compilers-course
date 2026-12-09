@@ -66,7 +66,7 @@ show only on that track.
 
 * The starter must compile (so the student sees test failures, not a wall of errors) and must fail at least one test.
 * The reference solution must pass every test. Prove both with:
-  `python _reference/check_exercises.py --ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.2 ocaml"`
+  `python _reference/check_exercises.py --ocaml "docker run --rm -i ocaml/opam:alpine-ocaml-5.5 ocaml"`
   (add `-k ID` to check only the exercises whose id contains ID). It also checks that every exercise has a sample
   test, at least 2 hints, and an `explain`.
 * OCaml exercises are drills, not pieces of the week's compiler handed over whole. The student writes their

@@ -698,7 +698,7 @@ const CC = (() => {
     };
     const t = norm(typed), tn = num(t);
     const flat = x => x.replace(/[\[\]()]/g, ' ').replace(/,|\bby\b/g, ' ').replace(/\s+/g, ' ').trim();   // shapes: (4, 3) = [4 3] = 4 by 3
-    return accepted.some(a => { a = norm(a); return a === t || (tn !== null && num(a) === tn) || (flat(a) !== '' && flat(a) === flat(t)); });
+    return accepted.some(a => { a = norm(a); return a === t || (tn !== null && Object.is(num(a), tn)) || (flat(a) !== '' && flat(a) === flat(t)); });
   }
 
   function quizId(pageKey, q) {
