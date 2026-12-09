@@ -244,6 +244,7 @@ const CC = (() => {
       }); } });
     const none = h('p', { class: 'muted', role: 'status', hidden: true, text: 'No lessons found' });
     search.addEventListener('input', () => { none.hidden = [...nav.querySelectorAll('li')].some(li => !li.hidden); });
+    const brandLink = cls => h('a', { class: cls, href: root + 'index.html' }, h('span', { class: 'mark', 'aria-hidden': 'true' }), h('span', { text: 'sharpterminal' }));
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' });
     const paintSeg = () => seg.querySelectorAll('button').forEach(x => { const on = x.dataset.t === theme(); x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
     ['light', 'dark'].forEach(t => seg.append(h('button', { type: 'button', 'data-t': t, text: t[0].toUpperCase() + t.slice(1), onclick: () => {
@@ -251,9 +252,9 @@ const CC = (() => {
     paintSeg();
     const km = keymapSelect();
     const side = h('aside', { class: 'side' },
-      h('a', { class: 'brand', href: root + 'index.html' }, h('span', { class: 'mark', 'aria-hidden': 'true' }), 'Sharp Terminal'),
-      h('div', { class: 'search' }, search, none),
-      h('div', { class: 'foot' }, h('div', { class: 'row' }, 'Language', trackSelect()), h('div', { class: 'row' }, 'Theme', seg), h('div', { class: 'row' }, 'Keys', km)), nav);
+      brandLink('brand'),
+      h('div', { class: 'search' }, search, none), nav,
+      h('div', { class: 'foot' }, h('div', { class: 'row' }, 'Language', trackSelect()), h('div', { class: 'row' }, 'Theme', seg), h('div', { class: 'row keys' }, 'Keys', km)));
     const pill = h('span', { class: 'runner', title: 'Start it with: python tools/serve.py' }, h('span', { class: 'dot' }), 'Runner off');
     runner().then(r => {
       if (r) { pill.classList.add('on'); pill.lastChild.textContent = 'Runner on'; pill.title = 'Exercises run on your machine via tools/serve.py'; }
@@ -264,7 +265,8 @@ const CC = (() => {
     });
     const isHome = b.classList.contains('home');
     const subPage = !cur && /\/resources\/(week\d+|tests-week\d+)(\.html)?$/.test(location.pathname.replace(/\\/g, '/'));
-    const crumbs = h('div', { class: 'crumbs' }, isHome ? [h('span', { text: 'ML Compilers, From Zero' })]
+    const crumbs = h('div', { class: isHome ? 'crumbs tb-home' : 'crumbs' }, isHome ? [
+        h('nav', { class: 'tb-nav', 'aria-label': 'On this page' }, [['#try', 'Try it'], ['#pipeline', 'What you build'], ['#course-outline', 'Outline'], ['#library', 'Library'], [root + 'resources/index.html', 'Resources']].map(([href, text]) => h('a', { href, text })))]
       : cur ? [h('a', { href: root + 'index.html', text: 'Course' }),
       ...(cur[0].title === 'Start here' ? [] : [h('span', { class: 'sep', text: '/' }), cur[0].title.split(' · ')[0]]),
       h('span', { class: 'sep', text: '/' }), cur[1][1]]
@@ -276,12 +278,23 @@ const CC = (() => {
       h('svg', { width: 20, height: 20, viewBox: '0 0 20 20', 'aria-hidden': 'true' }, h('path', { d: 'M3 6h14M3 10h14M3 14h14', stroke: 'currentColor', 'stroke-width': 1.6, fill: 'none' })));
     const scrim = h('div', { class: 'scrim' });
     const page = h('div', { class: 'page' }, h('div', { class: 'docwrap' }, main || ''));
-    const wrap = h('div', { class: 'mainwrap' }, h('header', { class: 'topbar' }, menu, crumbs, pill, ghLink()), page);
+    const siteFoot = h('footer', { class: 'site-foot' }, brandLink('tb-brand'), h('span', { text: 'ML Compilers, From Zero. Free and self-paced.' }),
+      h('nav', { 'aria-label': 'Site' }, [['index.html', 'Course'], ['resources/index.html', 'Resources'], ['resources/glossary.html', 'Glossary'], ['resources/badges.html', 'Badges']].map(([href, text]) => h('a', { href: root + href, text })), h('a', { href: REPO, text: 'GitHub' })));
+    const wrap = h('div', { class: 'mainwrap' }, h('header', { class: 'topbar' }, menu, brandLink('tb-brand'), crumbs, pill, ghLink()), page, siteFoot);
     app.append(side, scrim, wrap);
     b.prepend(app);
     if (main) { if (!main.id) main.id = 'main'; main.tabIndex = -1; b.prepend(h('a', { class: 'skip', href: '#' + main.id, text: 'Skip to content' })); }
     const onLink = side.querySelector('nav a.on');
-    if (onLink && onLink.getBoundingClientRect().bottom > side.getBoundingClientRect().bottom) side.scrollTop = onLink.getBoundingClientRect().top - side.getBoundingClientRect().top - side.clientHeight / 3;
+    if (onLink && onLink.getBoundingClientRect().bottom > nav.getBoundingClientRect().bottom) nav.scrollTop = onLink.getBoundingClientRect().top - nav.getBoundingClientRect().top - nav.clientHeight / 3;
+    const h1 = main && !isHome && main.querySelector(':scope > h1');
+    if (h1) {
+      const head = h('header', { class: 'page-head' }), eb = h1.previousElementSibling;
+      h1.before(head);
+      if (eb && eb.classList.contains('eyebrow')) head.append(eb);
+      head.append(h1);
+      while (head.nextElementSibling && head.nextElementSibling.matches('.lede, .sub')) head.append(head.nextElementSibling);
+      if (cur && cur[1][2]) head.dataset.n = cur[1][2];
+    }
     const you = document.getElementById('you'); if (you) { homePanel(you); document.addEventListener('cc-progress', () => homePanel(you)); document.addEventListener('cc-badges', () => homePanel(you)); }
     if (main && !isHome) toc(main, page);
     document.querySelectorAll('[data-prog]').forEach(a => { const p = prog(a.dataset.prog), d = isDone(a.dataset.prog) || (p && p.t && p.s >= p.t);
@@ -294,8 +307,9 @@ const CC = (() => {
     const paintMenu = () => { const off = app.classList.contains('side-off'), l = desk.matches ? (off ? 'Show lessons' : 'Hide lessons') : 'Open lessons';
       menu.setAttribute('aria-label', l); menu.title = desk.matches ? `${l} (${/Mac/.test(navigator.platform) ? '⌘' : 'Ctrl'}+\\)` : l;
       if (desk.matches) menu.setAttribute('aria-expanded', String(!off)); };
-    const toggleSide = () => { const off = app.classList.toggle('side-off'); store.set('cc-side', off ? '0' : '1'); paintMenu(); };
-    if (store.get('cc-side') === '0') app.classList.add('side-off');
+    const sideKey = isHome ? 'cc-side-home' : 'cc-side';
+    const toggleSide = () => { const off = app.classList.toggle('side-off'); store.set(sideKey, off ? '0' : '1'); paintMenu(); };
+    if (isHome ? store.get(sideKey) !== '1' : store.get(sideKey) === '0') app.classList.add('side-off');
     paintMenu(); desk.addEventListener('change', paintMenu);
     menu.onclick = () => (desk.matches ? toggleSide() : setOpen(true)); scrim.onclick = () => setOpen(false);
     side.addEventListener('click', e => { if (e.target.closest('a') && app.classList.contains('open')) setOpen(false); });
@@ -346,7 +360,7 @@ const CC = (() => {
         h('span', { class: 'w-txt', text: `Warm-up: ${plural(due, 'review question')} due from earlier lessons.` }),
         h('a', { class: 'btn', href: root + 'resources/review.html?mode=due', text: `Review ${n} now →` }),
         h('button', { type: 'button', class: 'linkish w-x', 'aria-label': 'Dismiss warm-up', text: 'Later', onclick: () => { try { sessionStorage.setItem('cc-warmup-off', '1'); } catch {} bar.remove(); } }));
-      meta.after(bar);
+      (meta.closest('.page-head') || meta).after(bar);
     }
     const pager = main.querySelector('nav.pager');
     const fin = h('div', { class: 'finish' });
@@ -440,8 +454,9 @@ const CC = (() => {
     const secs = groups.map(g => { const sec = h('section', { class: 'step', tabindex: '-1' }); g[0].before(sec); sec.append(...g); return sec; });
     const titles = secs.map(sec => (sec.querySelector('h2') || {}).textContent || 'Start');
     const ends = [...main.children].filter(tail);
-    const fill = h('span'), where = h('span', { class: 'sb-where' }), mode = h('button', { type: 'button', class: 'linkish' });
-    const bar = h('div', { class: 'stepbar' }, where, h('span', { class: 'sb-track', role: 'progressbar', 'aria-valuemin': '1', 'aria-valuemax': String(secs.length), 'aria-label': 'Parts of this lesson' }, fill), mode);
+    const where = h('span', { class: 'sb-where' }), mode = h('button', { type: 'button', class: 'linkish' });
+    const segs = secs.map((_, j) => h('button', { type: 'button', title: titles[j], 'aria-label': `Part ${j + 1}: ${titles[j]}`, onclick: () => go(j, true) }));
+    const bar = h('div', { class: 'stepbar' }, where, h('nav', { class: 'sb-track', 'aria-label': 'Parts of this lesson' }, segs), mode);
     const back = h('button', { type: 'button', class: 'btn', text: '← Back' }), next = h('button', { type: 'button', class: 'btn primary lg' });
     const nav = h('div', { class: 'stepnav' }, back, next);
     main.prepend(bar); secs[secs.length - 1].after(nav);
@@ -452,8 +467,7 @@ const CC = (() => {
       nav.hidden = all; back.disabled = i === 0; next.hidden = i === secs.length - 1;
       next.textContent = i < secs.length - 1 ? `Next: ${titles[i + 1]} →` : '';
       where.textContent = all ? `${label} · ${secs.length} parts on one page` : `${label} · Part ${i + 1} of ${secs.length}`;
-      fill.style.width = `${all ? 100 : (100 * (i + 1) / secs.length).toFixed(1)}%`;
-      bar.querySelector('.sb-track').setAttribute('aria-valuenow', String(i + 1));
+      segs.forEach((sg, j) => { sg.className = all || j < i ? 'on' : j === i ? 'on cur' : ''; if (j === i && !all) sg.setAttribute('aria-current', 'step'); else sg.removeAttribute('aria-current'); });
       mode.textContent = all ? 'Show one part at a time' : 'Show the whole lesson';
       (all ? main : secs[i]).querySelectorAll('.CodeMirror').forEach(c => c.CodeMirror && c.CodeMirror.refresh());
       document.dispatchEvent(new Event('cc-step'));
